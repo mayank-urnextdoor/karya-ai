@@ -16,13 +16,15 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install
-        run: python -m pip install -e ".[dev]"
+        # dev includes the offline test doubles (aiosmtpd, respx); google and dashboard
+        # make the Google Sheets/Calendar and dashboard tests run instead of skipping.
+        run: python -m pip install -e ".[dev,google,dashboard]"
       - name: Lint
         run: |
           ruff check .
@@ -30,8 +32,15 @@ jobs:
       - name: Type-check
         run: mypy
       - name: Test
-        run: pytest --cov --cov-report=term
-      - name: Offline demos
+        # -rs lists skipped tests; none are expected with the extras above
+        run: pytest --cov --cov-report=term -rs
+      - name: Offline demos (every pack, every script)
         run: |
-          karya simulate --pack clinic --script english
-          karya simulate --pack clinic --script hinglish
+          set -euo pipefail
+          for pack in ca_firm clinic coaching logistics real_estate restaurant retail salon; do
+            for script in english hinglish; do
+              echo "::group::karya simulate --pack $pack --script $script"
+              karya simulate --pack "$pack" --script "$script"
+              echo "::endgroup::"
+            done
+          done

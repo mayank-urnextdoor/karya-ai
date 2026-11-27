@@ -50,6 +50,9 @@ dev = [
   "mypy>=1.11",
   "types-PyYAML",
   "types-croniter",
+  # offline doubles for the connector tests (local SMTP server, HTTP mocking)
+  "aiosmtpd>=1.4",
+  "respx>=0.21",
 ]
 
 [project.scripts]
