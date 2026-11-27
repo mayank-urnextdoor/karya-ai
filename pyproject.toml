@@ -1,0 +1,98 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "karya"
+version = "0.1.0"
+description = "Agentic business automation for small businesses, with a human-in-the-loop safety model."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Mayank" }]
+requires-python = ">=3.11"
+keywords = ["agents", "automation", "llm", "claude", "whatsapp", "small-business", "india"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Typing :: Typed",
+]
+dependencies = [
+  "anthropic>=2.14",
+  "pydantic>=2.7",
+  "pyyaml>=6.0",
+  "croniter>=2.0",
+  "httpx>=0.27",
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "typer>=0.12",
+  "rich>=13.7",
+  "tzdata>=2024.1; sys_platform == 'win32'",
+]
+
+[project.optional-dependencies]
+# Real channel/store implementations are developed against the interfaces in
+# karya.connectors; these extras reserve their dependency sets.
+whatsapp = []
+email = []
+google = ["google-api-python-client>=2.120", "google-auth>=2.29"]
+dashboard = ["jinja2>=3.1"]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.23",
+  "pytest-cov>=5.0",
+  "ruff>=0.6",
+  "mypy>=1.11",
+  "types-PyYAML",
+  "types-croniter",
+]
+
+[project.scripts]
+karya = "karya.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/mayank-urnextdoor/karya"
+Issues = "https://github.com/mayank-urnextdoor/karya/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/karya"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "ASYNC", "S", "PT", "N"]
+ignore = [
+  "S101",   # assert is fine in tests
+  "RUF001", "RUF002", "RUF003",  # Hindi/Hinglish text is intentional
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src/karya"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["karya"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
