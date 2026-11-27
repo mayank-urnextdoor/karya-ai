@@ -78,6 +78,7 @@ Built-in packs only need a module in `karya.packs` that defines `PACK`.
    ```python
    from karya.pack import ensure_calendar_store, ensure_sheet_tabs
 
+
    async def setup(registry: ConnectorRegistry, data_dir: Path) -> None:
        ensure_calendar_store(registry)
        ensure_sheet_tabs(registry, {"orders": ORDER_HEADERS}, data_dir=data_dir)
@@ -100,6 +101,7 @@ Built-in packs only need a module in `karya.packs` that defines `PACK`.
 
     ```python
     from karya.testing import build_test_engine, call, last_tool_result, reply, say, sent_texts
+
 
     async def test_price_lookup() -> None:
         engine = await build_test_engine(packs=["bakery"])
