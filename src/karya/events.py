@@ -78,6 +78,9 @@ class Event(BaseModel):
     raw: dict[str, Any] = Field(default_factory=dict)
     received_at: datetime = Field(default_factory=utcnow)
     thread_id: str | None = None
+    sender_verified: bool = True
+    """False when the channel could not authenticate the sender (e.g. email that failed
+    DMARC/DKIM). Non-read tool calls in such a run always need the owner's approval."""
 
     @model_validator(mode="after")
     def _default_thread(self) -> Event:

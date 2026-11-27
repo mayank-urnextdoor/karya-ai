@@ -58,6 +58,7 @@ OPT_IN_REPLY = (
 
 _STATE_NAMESPACE = "core"
 _DISABLED_KEY = "workflows.disabled"
+_UNVERIFIED_RUN = "run.unverified_sender:"
 
 
 class ApprovalError(RuntimeError):
@@ -290,7 +291,10 @@ class Engine:
         channel: str | None,
         event: Event | None,
         run_id: int | None,
+        sender_verified: bool | None = None,
     ) -> ToolContext:
+        if sender_verified is None:
+            sender_verified = event.sender_verified if event is not None else True
         pack = self._pack_of.get(workflow.name)
         return ToolContext(
             profile=self.profile,
@@ -305,6 +309,7 @@ class Engine:
             channel=channel,
             event=event,
             run_id=run_id,
+            sender_verified=sender_verified,
         )
 
     async def run_workflow(
@@ -321,6 +326,9 @@ class Engine:
             model=self.llm.model if workflow.uses_llm else None,
         )
         result.run_id = run_id
+        if not event.sender_verified:
+            # remembered so a run resumed after an approval stays restricted
+            self.db.kv(_STATE_NAMESPACE).set(f"{_UNVERIFIED_RUN}{run_id}", True)
         ctx = self.tool_context(
             workflow,
             contact=event.contact,
@@ -548,6 +556,8 @@ class Engine:
             channel=channel,
             event=None,
             run_id=approval.run_id,
+            sender_verified=approval.run_id is None
+            or not self.db.kv(_STATE_NAMESPACE).get(f"{_UNVERIFIED_RUN}{approval.run_id}"),
         )
 
     async def _after_decision(

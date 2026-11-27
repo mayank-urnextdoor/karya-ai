@@ -78,6 +78,7 @@ class ToolContext:
     event: Event | None = None
     run_id: int | None = None
     extras: dict[str, Any] = field(default_factory=dict)
+    sender_verified: bool = True
 
     def now_local(self) -> datetime:
         return self.profile.local(self.clock.now())

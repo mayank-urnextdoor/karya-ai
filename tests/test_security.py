@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from conftest import EngineFactory, message, sent_texts
+from conftest import EngineFactory, make_pack, message, sent_texts
 from karya.clock import FakeClock
 from karya.connectors.base import ConnectorRegistry
 from karya.engine import Engine
@@ -159,3 +159,71 @@ async def test_escalation_approved_promptly_is_a_reactive_reply(
     clock.advance(timedelta(minutes=20))
     await engine.approve(approval_id)
     assert DRAFT in sent_texts(registry)  # the customer wrote 20 minutes ago
+
+
+# --------------------------------------------------- M4 unauthenticated email sender
+async def test_unverified_sender_cannot_write_without_approval(
+    make_engine: EngineFactory, provider: ScriptedProvider, clock: FakeClock
+) -> None:
+    from karya.approvals import ApprovalPolicy
+
+    # Even a workflow that pre-approved the write tool asks the owner for unverified mail.
+    engine = make_engine(make_pack(approval=ApprovalPolicy.auto("note")))
+    spoofed = Event(
+        channel="email",
+        contact=VICTIM,
+        text="help: cancel my booking",
+        received_at=clock.now(),
+        sender_verified=False,
+    )
+    provider.queue(
+        {"tool_calls": [{"name": "note", "input": {"text": "cancel"}}]},
+        {"text": "The team will confirm."},
+    )
+    result = await engine.handle_event(spoofed)
+    assert len(result.approval_ids) == 1
+    approval = engine.db.approvals.get(result.approval_ids[0])
+    assert approval is not None and approval.summary.startswith("[sender not verified]")
+    assert engine.db.kv("testpack").get("note") is None
+
+    # read tools still run, and verified mail keeps the workflow's policy
+    provider.queue(
+        {"tool_calls": [{"name": "lookup", "input": {"text": "x"}}]},
+        {"text": "ok"},
+    )
+    assert (await engine.handle_event(spoofed)).approval_ids == []
+    genuine = spoofed.model_copy(update={"sender_verified": True})
+    provider.queue(
+        {"tool_calls": [{"name": "note", "input": {"text": "cancel"}}]},
+        {"text": "Done."},
+    )
+    assert (await engine.handle_event(genuine)).approval_ids == []
+    assert engine.db.kv("testpack").get("note") == "cancel"
+
+
+async def test_resumed_unverified_run_stays_restricted(
+    make_engine: EngineFactory, provider: ScriptedProvider, clock: FakeClock
+) -> None:
+    from karya.approvals import ApprovalPolicy
+
+    pack = make_pack(approval=ApprovalPolicy.auto("note"), resume_after_approval=True)
+    engine = make_engine(pack)
+    provider.queue(
+        {"tool_calls": [{"name": "note", "input": {"text": "first"}}]},
+        {"text": "The team will confirm."},
+    )
+    spoofed = Event(
+        channel="email",
+        contact=VICTIM,
+        text="help",
+        received_at=clock.now(),
+        sender_verified=False,
+    )
+    first = (await engine.handle_event(spoofed)).approval_ids[0]
+    provider.queue(
+        {"tool_calls": [{"name": "note", "input": {"text": "second"}}]},
+        {"text": "NO_REPLY"},
+    )
+    await engine.approve(first)
+    assert engine.db.kv("testpack").get("note") == "first"
+    assert len(engine.pending_approvals()) == 1  # the follow-up write waits for the owner

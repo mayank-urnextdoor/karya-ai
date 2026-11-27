@@ -330,10 +330,10 @@ async def test_unprocessable_mail_is_flagged_not_refetched(
 
     real_parse = module.parse_email
 
-    def flaky_parse(raw: bytes) -> Any:
+    def flaky_parse(raw: bytes, **kwargs: Any) -> Any:
         if b"poison" in raw:
             raise ValueError("cannot parse")
-        return real_parse(raw)
+        return real_parse(raw, **kwargs)
 
     monkeypatch.setattr(module, "parse_email", flaky_parse)
     mailbox = {str(i).encode(): poison_mail(i) for i in range(1, 26)}
@@ -531,3 +531,75 @@ async def test_send_over_real_smtp_socket(smtp_server: tuple[int, list[bytes]]) 
     assert delivered["Message-ID"] == receipt.provider_message_id
     assert isinstance(delivered, EmailMessage)
     assert delivered.get_content().strip() == "Namaste!"
+
+
+# ------------------------------------------------------------ sender authentication
+GOOGLE = "mx.google.com"
+
+
+def _auth(results: str, authserv: str = GOOGLE) -> str:
+    return f"{authserv}; {results}"
+
+
+@pytest.mark.parametrize(
+    ("headers", "verified"),
+    [
+        ([], False),
+        ([_auth("dmarc=pass (p=NONE) header.from=example.com")], True),
+        ([_auth("dkim=pass header.i=@example.com header.s=s1; dmarc=fail")], True),
+        ([_auth("dkim=pass header.d=mail.example.com")], True),
+        ([_auth("dkim=pass header.d=evil.example; spf=pass; dmarc=fail")], False),
+        ([_auth("spf=pass smtp.mailfrom=example.com")], False),
+        ([_auth("dmarc=pass header.from=example.com", authserv="evil.example")], False),
+        # The provider stamps its header on top; a forged one further down is ignored.
+        (
+            [
+                _auth("dmarc=fail header.from=example.com"),
+                _auth("dmarc=pass header.from=example.com"),
+            ],
+            False,
+        ),
+    ],
+)
+def test_sender_verification_from_authentication_results(
+    headers: list[str], verified: bool
+) -> None:
+    prefix = "".join(f"Authentication-Results: {value}\r\n" for value in headers)
+    raw = prefix.encode() + raw_mail(sender="Priya <priya@example.com>")
+    parsed = parse_email(raw, trusted_authserv_ids=[GOOGLE])
+    assert parsed.sender_verified is verified
+    assert parse_email(raw).sender_verified is False  # nothing trusted, nothing verified
+
+
+@pytest.mark.parametrize(
+    ("options", "header", "verified"),
+    [
+        ({"trusted_authserv_ids": GOOGLE}, _auth("dmarc=pass header.from=example.com"), True),
+        ({"trusted_authserv_ids": GOOGLE}, None, False),
+        ({}, _auth("dmarc=pass header.from=example.com"), False),
+        ({"require_authenticated_sender": False}, None, True),
+    ],
+)
+async def test_events_carry_sender_verification(
+    db: Database, options: dict[str, Any], header: str | None, verified: bool
+) -> None:
+    prefix = f"Authentication-Results: {header}\r\n".encode() if header else b""
+    imap = FakeIMAP({b"1": prefix + raw_mail()})
+    connector = ImapSmtpConnector(settings(**options), db=db, imap_factory=imap)
+    sink = Sink()
+    await connector.start(sink)
+    await connector.poll_once()
+    assert sink.events[0].sender_verified is verified
+
+
+def test_trusted_authserv_ids_from_env() -> None:
+    env = {
+        "KARYA_EMAIL_IMAP_HOST": "imap.example",
+        "KARYA_EMAIL_SMTP_HOST": "smtp.example",
+        "KARYA_EMAIL_USERNAME": BUSINESS,
+        "KARYA_EMAIL_PASSWORD": "pw",
+        "KARYA_EMAIL_TRUSTED_AUTHSERV_IDS": "mx.google.com, mx.zoho.in",
+    }
+    loaded = EmailSettings.from_env(env)
+    assert loaded.trusted_authserv_ids == ["mx.google.com", "mx.zoho.in"]
+    assert loaded.require_authenticated_sender is True

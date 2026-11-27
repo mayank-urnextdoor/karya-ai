@@ -5,8 +5,9 @@ through :meth:`ToolGate.call`, which:
 
 1. rejects tools that are not on the workflow's allowlist;
 2. validates the input against the tool's pydantic model;
-3. asks the workflow's :class:`ApprovalPolicy` whether the call needs the owner;
-   if so, stores an :class:`~karya.models.Approval` (``pending``) and returns
+3. asks the workflow's :class:`ApprovalPolicy` whether the call needs the owner (any
+   non-``read`` call also does when ``ToolContext.sender_verified`` is false); if so,
+   stores an :class:`~karya.models.Approval` (``pending``) and returns
    ``status="pending_approval"`` *without executing anything*;
 4. otherwise executes the tool and audits the call.
 
@@ -147,14 +148,20 @@ class ToolGate:
         except ValidationError as exc:
             return ToolOutcome(status="error", tool=name, error=_short_validation(exc))
 
-        if policy.requires_approval(tool):
+        # A sender the channel could not authenticate (e.g. spoofed email From:) may not
+        # change or send anything on its own, whatever the workflow pre-approved.
+        unverified = not ctx.sender_verified and tool.risk != "read"
+        if policy.requires_approval(tool) or unverified:
             contact_id = ctx.db.contacts.upsert(ctx.contact).id if ctx.contact else None
+            summary = tool.describe_call(args)
+            if unverified:
+                summary = f"[sender not verified] {summary}"
             approval = ctx.db.approvals.create(
                 workflow=ctx.workflow,
                 tool=name,
                 risk=tool.risk,
                 proposed_input=args.model_dump(mode="json"),
-                summary=tool.describe_call(args),
+                summary=summary,
                 run_id=ctx.run_id,
                 tool_call_id=tool_call_id,
                 contact_id=contact_id,
@@ -167,6 +174,7 @@ class ToolGate:
                 tool=name,
                 risk=tool.risk,
                 workflow=ctx.workflow,
+                unverified_sender=unverified,
             )
             return ToolOutcome(status="pending_approval", tool=name, approval_id=approval.id)
 

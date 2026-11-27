@@ -22,6 +22,14 @@ Threading
     latest Message-ID, the References chain and the subject; replies sent on that thread
     carry ``In-Reply-To``/``References`` and ``Re: <subject>`` so mail clients thread them.
 
+Sender authentication
+    ``From:`` is trivially forged. With ``require_authenticated_sender`` (default) a mail
+    counts as verified only if the first ``Authentication-Results`` header stamped by one
+    of ``trusted_authserv_ids`` (your provider, e.g. ``mx.google.com``) reports
+    ``dmarc=pass`` or an aligned ``dkim=pass``. Unverified mail becomes an event with
+    ``sender_verified=False``; the tool gate then sends every non-read tool call to the
+    owner for approval.
+
 Outbound
     SMTP with STARTTLS (port 587, default), implicit TLS (465) or plain (tests only).
     Transient failures (connection drops, 4xx replies) are retried with backoff; 5xx
@@ -44,7 +52,7 @@ import os
 import re
 import smtplib
 import ssl
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import UTC, datetime
 from email.header import decode_header, make_header
 from email.message import EmailMessage, Message
@@ -52,7 +60,7 @@ from email.utils import formataddr, getaddresses, make_msgid, parseaddr, parseda
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from karya.clock import Clock, SystemClock
 from karya.connectors.base import EventSink, OutboundMessage, SendReceipt
@@ -105,6 +113,15 @@ class EmailSettings(BaseModel):
     timeout: float = 30.0
     max_retries: int = 3
     backoff_base: float = 1.0
+    require_authenticated_sender: bool = True
+    trusted_authserv_ids: list[str] = Field(default_factory=list)
+
+    @field_validator("trusted_authserv_ids", mode="before")
+    @classmethod
+    def _one_or_many(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return [v.strip() for v in value.split(",") if v.strip()]
+        return value
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, **options: Any) -> EmailSettings:
@@ -114,7 +131,7 @@ class EmailSettings(BaseModel):
         ``KARYA_EMAIL_USERNAME``, ``KARYA_EMAIL_PASSWORD``. ``KARYA_EMAIL_FROM`` defaults to
         the username. Optional: ``_IMAP_PORT``, ``_IMAP_SECURITY``, ``_SMTP_PORT``,
         ``_SMTP_SECURITY``, ``_SMTP_USERNAME``, ``_SMTP_PASSWORD``, ``_FROM_NAME``,
-        ``_MAILBOX``, ``_POLL_SECONDS``.
+        ``_MAILBOX``, ``_POLL_SECONDS``, ``_TRUSTED_AUTHSERV_IDS`` (comma-separated).
         """
         secrets_in_yaml = _SECRET_OPTIONS & set(options)
         if secrets_in_yaml:
@@ -138,6 +155,7 @@ class EmailSettings(BaseModel):
             "from_name": "FROM_NAME",
             "mailbox": "MAILBOX",
             "poll_seconds": "POLL_SECONDS",
+            "trusted_authserv_ids": "TRUSTED_AUTHSERV_IDS",
         }
         for field, suffix in mapping.items():
             value = env.get(f"KARYA_EMAIL_{suffix}")
@@ -290,6 +308,7 @@ class ParsedEmail(BaseModel):
     references: list[str] = Field(default_factory=list)
     date: datetime | None = None
     automated: bool = False
+    sender_verified: bool = False
 
     @property
     def root_id(self) -> str:
@@ -364,7 +383,59 @@ def _is_automated(msg: Message, sender: str) -> bool:
     )
 
 
-def parse_email(raw: bytes) -> ParsedEmail:
+_COMMENT = re.compile(r"\([^()]*\)")
+_RESINFO = re.compile(r"^\s*([a-z0-9_-]+)\s*=\s*([a-z0-9_-]+)(.*)$", re.I | re.S)
+_PROP = re.compile(r"\b(header\.(?:d|i|from))\s*=\s*@?([^\s;]+)", re.I)
+
+
+def _aligned(domain: str, other: str) -> bool:
+    """Relaxed alignment: one domain equals or is a subdomain of the other."""
+    other = other.lower().rstrip(".")
+    if "." not in other:
+        return False
+    return domain == other or domain.endswith(f".{other}") or other.endswith(f".{domain}")
+
+
+def sender_authenticated(msg: Message, sender: str, trusted_authserv_ids: Iterable[str]) -> bool:
+    """Whether the ``From`` domain passed DMARC (or aligned DKIM) per a trusted
+    ``Authentication-Results`` header (RFC 8601).
+
+    Anyone can write an ``Authentication-Results`` header into a mail, so only headers
+    whose authserv-id is one of ``trusted_authserv_ids`` (the id your own mail provider
+    stamps, e.g. ``mx.google.com``) count, and only the first such header: the provider
+    adds its header on top, above anything the sender put in the message.
+    """
+    trusted = {t.strip().lower() for t in trusted_authserv_ids if t.strip()}
+    domain = sender.rpartition("@")[2].lower()
+    if not trusted or not domain:
+        return False
+    for key, value in msg.raw_items():
+        if key.lower() != "authentication-results":
+            continue
+        text = _COMMENT.sub(" ", _one_line(str(value)))
+        authserv, _, results = text.partition(";")
+        words = authserv.split()
+        if not words or words[0].lower() not in trusted:
+            continue
+        for resinfo in results.split(";"):
+            match = _RESINFO.match(resinfo)
+            if match is None or match.group(2).lower() != "pass":
+                continue
+            method = match.group(1).lower()
+            props = {k.lower(): v for k, v in _PROP.findall(match.group(3))}
+            if method == "dmarc" and _aligned(domain, props.get("header.from", domain)):
+                return True
+            signer = props.get("header.d") or props.get("header.i", "").rpartition("@")[2]
+            if method == "dkim" and signer and _aligned(domain, signer):
+                return True
+        return False
+    return False
+
+
+def parse_email(raw: bytes, *, trusted_authserv_ids: Iterable[str] = ()) -> ParsedEmail:
+    """Parse a raw message. ``sender_verified`` is set from ``Authentication-Results``
+    headers stamped by one of ``trusted_authserv_ids`` (see :func:`sender_authenticated`).
+    """
     msg = email.message_from_bytes(raw, policy=email.policy.default)
     name, address = _sender(msg)
     message_ids = _ids(_header(msg, "Message-ID"))
@@ -386,6 +457,7 @@ def parse_email(raw: bytes) -> ParsedEmail:
         references=_ids(_header(msg, "References")),
         date=date,
         automated=_is_automated(msg, address),
+        sender_verified=sender_authenticated(msg, address, trusted_authserv_ids),
     )
 
 
@@ -459,6 +531,11 @@ class ImapSmtpConnector:
         self._kv = db.kv("connector.email") if db is not None else None
         self._threads: dict[str, _ThreadState] = {}
         self._seen_ids: set[str] = set()
+        if settings.require_authenticated_sender and not settings.trusted_authserv_ids:
+            log.warning(
+                "email: no trusted_authserv_ids configured, so no sender can be verified; "
+                "write actions from email will all need the owner's approval"
+            )
 
     # lifecycle -----------------------------------------------------------------
     async def start(self, sink: EventSink) -> None:
@@ -495,7 +572,7 @@ class ImapSmtpConnector:
         dispatched = 0
         for uid, raw in fetched:
             try:
-                parsed = parse_email(raw)
+                parsed = parse_email(raw, trusted_authserv_ids=self.settings.trusted_authserv_ids)
                 if await self._dispatch(parsed):
                     dispatched += 1
             except Exception as exc:
@@ -610,6 +687,8 @@ class ImapSmtpConnector:
             },
             received_at=parsed.date or self.clock.now(),
             thread_id=thread_id,
+            sender_verified=parsed.sender_verified
+            or not self.settings.require_authenticated_sender,
         )
         try:
             await self._sink(event)

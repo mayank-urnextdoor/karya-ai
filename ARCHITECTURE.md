@@ -43,6 +43,7 @@ class Event(BaseModel):
     raw: dict[str, Any]  # provider payload / domain event data
     received_at: datetime  # aware
     thread_id: str | None  # defaults to f"{channel}:{contact.key}"
+    sender_verified: bool = True  # False: channel could not authenticate the sender
 ```
 
 Connectors create `Event(type="message", channel=<connector name>, ...)`. Anything else
@@ -121,6 +122,7 @@ class ToolContext:
     connectors: ConnectorRegistry; outbound: OutboundGateway; clock: Clock
     workflow: str; contact: Contact | None; thread_id: str | None; channel: str | None
     event: Event | None; run_id: int | None; extras: dict[str, Any]
+    sender_verified: bool = True                  # from the event; see section 4
     now_local() -> datetime; require_contact() -> Contact
 
 class ToolError(Exception)   # expected failure; message is shown to the model
@@ -160,7 +162,11 @@ class Approval(BaseModel):          # karya.models
 ```
 
 Lifecycle: `ToolGate.call` validates input, then either executes or stores a `pending`
-approval and returns `PENDING_OWNER_APPROVAL` to the model (nothing is executed). The owner
+approval and returns `PENDING_OWNER_APPROVAL` to the model (nothing is executed). When
+`ctx.sender_verified` is false (the channel could not authenticate the sender, e.g. email
+that failed DMARC/DKIM), every non-`read` tool call needs approval whatever the policy
+says; its summary starts with `[sender not verified]`, and a run resumed after such an
+approval stays restricted. The owner
 decides with `Engine.approve(id, *, actor="owner", edited_input=None, note=None)` (edited
 input is re-validated against the tool model; the claim is atomic so a decision is
 single-use) or `Engine.reject(id, *, actor, note)`. Afterwards the outcome is recorded as a
@@ -518,6 +524,12 @@ packs and connectors get them without extra code.
   confirmation reaches an opted-out contact, whatever path the send takes (immediate reply,
   approval, resumed run, dashboard). Sends that wait for the owner use `proactive="auto"`,
   so a reply approved the next morning respects quiet hours (section 10).
+- **Unauthenticated senders.** Email `From:` can be forged, and packs check ownership
+  against the sender's address. The email connector marks mail without a trusted
+  `dmarc=pass` / aligned `dkim=pass` as `Event.sender_verified=False`, and the tool gate
+  then requires the owner's approval for every `write`, `send` and `money` call in that run
+  (generic, no pack code). Set `connectors.email.trusted_authserv_ids` to your provider's
+  authserv-id; see docs/connectors/email.md.
 - **Inbox robustness.** The email connector parses each header defensively and flags mail
   it still cannot process with `$KaryaFailed` (audited as `email.unprocessable`), so bad
   mail can never block the mail behind it.

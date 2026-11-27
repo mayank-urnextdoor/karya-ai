@@ -25,6 +25,7 @@ library's `email` package.
 | `KARYA_EMAIL_SMTP_USERNAME` / `_SMTP_PASSWORD` | no | the IMAP credentials |
 | `KARYA_EMAIL_MAILBOX` | no | `INBOX` |
 | `KARYA_EMAIL_POLL_SECONDS` | no | `60` |
+| `KARYA_EMAIL_TRUSTED_AUTHSERV_IDS` | no | none; comma-separated, same as `trusted_authserv_ids` below |
 
 ```yaml
 connectors:
@@ -32,6 +33,8 @@ connectors:
     provider: imap_smtp            # default: fake
     poll_seconds: 60
     default_subject: "A message from Sharma Clinic"
+    trusted_authserv_ids: [mx.google.com]   # your provider's authserv-id, see below
+    require_authenticated_sender: true      # default
 ```
 
 Credentials are refused if they appear in `karya.yaml`.
@@ -66,6 +69,42 @@ is not implemented. Zoho Mail and most cPanel/hosting mailboxes accept app passw
    `email.unprocessable` and never fetched again. Servers that do not allow custom
    keywords get `\Seen` instead. Either way a batch of bad mail can never block the
    messages behind it.
+
+## Sender authentication
+
+Anyone can put any address in `From:`. Packs decide what a customer may see or change by
+that address (cancel *their* booking), so a forged `From:` must not be enough to act. Your
+mail provider checks SPF, DKIM and DMARC when the mail arrives and writes the verdict into
+an `Authentication-Results` header (RFC 8601), for example:
+
+```
+Authentication-Results: mx.google.com;
+       dkim=pass header.i=@example.com header.s=s1;
+       spf=pass smtp.mailfrom=priya@example.com;
+       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=example.com
+```
+
+The first word, `mx.google.com`, is the **authserv-id**. A sender can write a header like
+this into their own mail, so karya only trusts headers whose authserv-id you list in
+`trusted_authserv_ids`, and only the first such header in the message (your provider adds
+its header on top of anything that came with the mail). A mail counts as verified when
+that header says `dmarc=pass` (for the `From:` domain) or `dkim=pass` with a signing domain
+(`header.d` / `header.i`) aligned with the `From:` domain.
+
+To find your provider's authserv-id, open "Show original" / "View source" on a mail that
+arrived in the mailbox and look at the topmost `Authentication-Results:` line. Gmail and
+Google Workspace use `mx.google.com`; Zoho uses `mx.zohomail.com` or similar; check your
+own mailbox rather than copying these. Only use a provider that adds this header and
+removes or overrides copies that came with the mail; most large providers do.
+
+With `require_authenticated_sender: true` (the default), an unverified mail still reaches
+the agent, which can read and answer (replies always go to the `From:` address, so a forger
+does not receive them), but the event carries `sender_verified=False` and **every
+`write`, `send` or `money` tool call in that run needs the owner's approval**, even ones a
+workflow normally auto-approves. The approval summary starts with `[sender not verified]`.
+If `trusted_authserv_ids` is empty, no mail can be verified and the connector logs a
+warning at start. Set `require_authenticated_sender: false` only for a mailbox where you
+accept that risk (for example an internal test inbox).
 
 ## Threading
 
