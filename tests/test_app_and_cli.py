@@ -98,3 +98,9 @@ def test_cli_approvals_with_file_db(tmp_path: Path) -> None:
     assert listed.exit_code == 0, listed.output
     missing = runner.invoke(cli_app, ["approvals", "reject", "1", "--config", str(config)])
     assert missing.exit_code == 1 and "no approval #1" in missing.output
+
+
+def test_non_ascii_bearer_token_is_401_not_500(make_engine: EngineFactory) -> None:
+    with TestClient(create_app(make_engine(), admin_token=TOKEN)) as client:
+        bad = {"Authorization": "Bearer tökén".encode()}
+        assert client.get("/approvals", headers=bad).status_code == 401

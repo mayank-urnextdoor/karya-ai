@@ -61,6 +61,10 @@ Every form also works without JavaScript (plain POST and redirect).
   `X-CSRF-Token` header HTMX sends), and a cross-site `Origin` is rejected. The login form
   uses a double-submit cookie. Only `application/x-www-form-urlencoded` bodies up to 64 KB
   are accepted.
+* **Secret comparisons** (admin token, cookie signature, CSRF tokens, the WhatsApp
+  webhook signature) use `karya.security.constant_time_equals`, which compares UTF-8
+  bytes, so a non-ASCII header, cookie or form value is simply rejected (401/403), never a
+  500.
 * **Headers**: a strict Content-Security-Policy (`script-src 'self'`, no inline script or
   style, `frame-ancestors 'none'`), `nosniff`, `Referrer-Policy: same-origin`,
   `Cache-Control: no-store`. HTMX is vendored (`static/htmx.min.js`, 2.0.4, 0BSD licence in

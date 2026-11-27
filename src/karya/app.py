@@ -24,7 +24,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
@@ -37,6 +36,7 @@ from karya.engine import ApprovalError, Engine
 from karya.events import Contact, Event
 from karya.models import Approval, ApprovalStatus, RunRecord
 from karya.scheduler import Scheduler
+from karya.security import constant_time_equals
 
 __all__ = ["create_app"]
 
@@ -89,7 +89,7 @@ def create_app(
         if not admin_token:
             raise HTTPException(503, "admin API disabled: set KARYA_ADMIN_TOKEN")
         expected = f"Bearer {admin_token}"
-        if authorization is None or not secrets.compare_digest(authorization, expected):
+        if authorization is None or not constant_time_equals(authorization, expected):
             raise HTTPException(401, "invalid or missing bearer token")
 
     admin = [Depends(require_admin)]

@@ -481,3 +481,25 @@ def test_dashboard_can_be_left_out(make_engine: EngineFactory) -> None:
         assert client.get("/dashboard/login").status_code == 404
         assert getattr(client.app.state, "dashboard_path", None) is None  # type: ignore[attr-defined]
         assert client.get("/health").status_code == 200
+
+
+def test_non_ascii_cookies_and_csrf_are_rejected_not_500(client: TestClient) -> None:
+    from karya.dashboard.auth import LOGIN_CSRF_COOKIE, SESSION_COOKIE
+
+    # forged session cookie with a non-ASCII signature
+    client.cookies.clear()
+    page = client.get("/dashboard/", headers={"Cookie": f"{SESSION_COOKIE}=abc.é".encode()})
+    assert page.status_code == 200 and page.url.path == "/dashboard/login"
+
+    # login form: non-ASCII double-submit cookie
+    client.cookies.clear()
+    form = {"csrf_token": "x", "token": TOKEN}
+    cookie = {"Cookie": f"{LOGIN_CSRF_COOKIE}=é".encode()}
+    response = client.post("/dashboard/login", data=form, headers=cookie)
+    assert response.status_code == 403
+
+    # signed in: non-ASCII CSRF header on a POST
+    csrf = login(client)
+    assert csrf
+    denied = client.post("/dashboard/logout", headers={"X-CSRF-Token": "é".encode()})
+    assert denied.status_code == 403

@@ -49,6 +49,7 @@ from pydantic import BaseModel, Field, SecretStr
 from karya.clock import Clock, SystemClock, ensure_aware
 from karya.connectors.base import EventSink, OutboundMessage, SendReceipt
 from karya.events import Attachment, Contact, Event
+from karya.security import constant_time_equals
 
 if TYPE_CHECKING:
     from karya.storage import Database
@@ -151,7 +152,7 @@ def verify_signature(body: bytes, header: str | None, app_secret: str) -> bool:
     if not header or not header.startswith("sha256=") or not app_secret:
         return False
     expected = hmac.new(app_secret.encode(), body, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(header.removeprefix("sha256=").strip().lower(), expected)
+    return constant_time_equals(header.removeprefix("sha256=").strip().lower(), expected)
 
 
 class InboundMessage(BaseModel):

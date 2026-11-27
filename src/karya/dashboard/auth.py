@@ -29,6 +29,8 @@ from urllib.parse import urlsplit
 
 from fastapi import Request
 
+from karya.security import constant_time_equals
+
 __all__ = ["CSRF_FIELD", "LOGIN_CSRF_COOKIE", "SESSION_COOKIE", "Session", "SessionStore"]
 
 SESSION_COOKIE = "karya_session"
@@ -72,7 +74,7 @@ class SessionStore:
     def check_token(self, candidate: str) -> bool:
         if not self.admin_token:
             return False
-        return secrets.compare_digest(candidate.encode(), self.admin_token.encode())
+        return constant_time_equals(candidate, self.admin_token)
 
     # ---------------------------------------------------------- rate limiting
     def too_many_failures(self, client: str) -> bool:
@@ -106,7 +108,7 @@ class SessionStore:
         if not cookie or not self.enabled:
             return None
         session_id, _, signature = cookie.rpartition(".")
-        if not session_id or not secrets.compare_digest(signature, self._sign(session_id)):
+        if not session_id or not constant_time_equals(signature, self._sign(session_id)):
             return None
         session = self._sessions.get(session_id)
         if session is None or session.expires_at < time.time():
@@ -125,7 +127,7 @@ class SessionStore:
 
 def csrf_ok(request: Request, session: Session, form: dict[str, str]) -> bool:
     supplied = request.headers.get(CSRF_HEADER) or form.get(CSRF_FIELD, "")
-    return bool(supplied) and secrets.compare_digest(supplied, session.csrf)
+    return bool(supplied) and constant_time_equals(supplied, session.csrf)
 
 
 def same_origin(request: Request) -> bool:

@@ -618,3 +618,7 @@ async def test_background_dispatch_concurrency_is_bounded() -> None:
     release.set()
     await connector.drain()
     assert peak == 2 and active == 0
+
+
+def test_non_ascii_signature_header_is_rejected() -> None:
+    assert not verify_signature(b"{}", "sha256=é", SECRET)

@@ -33,6 +33,7 @@ from karya.dashboard.auth import (
 )
 from karya.engine import ApprovalError, Engine
 from karya.events import Contact, Event
+from karya.security import constant_time_equals
 
 __all__ = ["DASHBOARD_PREFIX", "mount_dashboard"]
 
@@ -229,11 +230,7 @@ def _router(engine: Engine, store: SessionStore) -> APIRouter:
         form = await _form(request)
         cookie = request.cookies.get(LOGIN_CSRF_COOKIE, "")
         field_value = form.get(CSRF_FIELD, "")
-        if (
-            not cookie
-            or not same_origin(request)
-            or not secrets.compare_digest(cookie, field_value)
-        ):
+        if not cookie or not same_origin(request) or not constant_time_equals(cookie, field_value):
             return _login_form(request, "Your sign-in form expired. Please try again.", 403)
         client = client_key(request)
         if store.too_many_failures(client):
