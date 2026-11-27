@@ -1,0 +1,81 @@
+# Owner dashboard
+
+A small web dashboard for the business owner: approve what the assistant wants to send,
+read conversations and reply yourself, see what ran and what it cost, switch workflows on
+and off, and try the bot as a customer. It is server-rendered (FastAPI + Jinja2 + HTMX),
+works on a phone, follows the system light/dark setting, and needs no JavaScript build.
+
+![Approvals on desktop](images/dashboard-approvals.png)
+
+## Run it
+
+```bash
+pip install "karya[dashboard]"
+export KARYA_ADMIN_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+karya run                      # then open http://127.0.0.1:8000/dashboard/
+```
+
+On Windows PowerShell set the token with `$env:KARYA_ADMIN_TOKEN = "..."`.
+
+Try it offline with sample clinic data (no API key, scripted model turns, illustrative
+token counts):
+
+```bash
+python -m karya.dashboard.demo   # prints a one-time sign-in token
+```
+
+`create_app(engine, admin_token=..., dashboard=False)` leaves the dashboard out. Without
+Jinja2 installed it is skipped automatically and the JSON owner API keeps working.
+
+## Pages
+
+| Page | Route | What it does |
+| --- | --- | --- |
+| Approvals (home) | `GET /dashboard/` | Pending approvals as cards: who, which workflow, what the customer wrote, the proposed message as a chat bubble, a risk badge. **Approve**, **Edit** (message textarea; all fields as JSON under "Advanced") or **Reject** with a note. Updates in place; the count in the nav refreshes every 30 s. |
+| | `POST /dashboard/approvals/{id}/approve` `/edit` `/reject` | Calls `Engine.approve` / `Engine.reject` (actor `owner:dashboard`), so the tool really runs or is discarded. |
+| Conversations | `GET /dashboard/conversations` | Threads with channel, last message, opted-out and waiting badges. |
+| Thread | `GET /dashboard/conversations/{thread_id}` | Messages, each agent run's tool steps collapsed, and a reply box. |
+| | `POST /dashboard/reply/{thread_id}` | Sends through `OutboundGateway`: replies within 24 h of the customer's last message are reactive; anything else, and anything to an opted-out customer, is proactive, so opt-outs block it and quiet hours queue it. |
+| Activity: runs | `GET /dashboard/runs` | Recent runs with status, steps, tokens and estimated cost. |
+| Activity: audit | `GET /dashboard/audit?action=approval.&actor=owner:dashboard` | Audit log, newest first, filterable by kind and actor. |
+| Workflows | `GET /dashboard/workflows` | Per pack: trigger in plain words, what it asks you about first and what it does on its own, next scheduled run, on/off switch. |
+| | `POST /dashboard/workflows/{name}/toggle` | `Engine.set_workflow_enabled`; persisted, takes effect immediately. |
+| Try the bot | `GET/POST /dashboard/simulator` | Chat as a test customer through the `simulator` connector against the running engine. |
+| Settings | `GET /dashboard/settings` | Read-only business profile, hours, messaging rules, channels, model. |
+| Sign in/out | `GET/POST /dashboard/login`, `POST /dashboard/logout` | |
+
+Every form also works without JavaScript (plain POST and redirect).
+
+## Security
+
+* **No token, no dashboard.** If `KARYA_ADMIN_TOKEN` is unset the dashboard shows setup
+  instructions and refuses to sign anyone in (HTTP 503), like the JSON admin API.
+* **Login** compares the token in constant time. Five failures in five minutes from one
+  address are throttled. Successes, failures and throttling are written to the audit log
+  (never the token).
+* **Session**: a random server-side session id in a cookie signed with HMAC-SHA256 (key
+  derived from the admin token, so rotating the token signs everyone out). The cookie is
+  `HttpOnly`, `SameSite=Strict`, `Path=/dashboard`, `Secure` over HTTPS, and expires
+  after 12 hours. Sessions live in memory: a restart signs everyone out.
+* **CSRF**: every POST needs the session's CSRF token (hidden field, or the
+  `X-CSRF-Token` header HTMX sends), and a cross-site `Origin` is rejected. The login form
+  uses a double-submit cookie. Only `application/x-www-form-urlencoded` bodies up to 64 KB
+  are accepted.
+* **Headers**: a strict Content-Security-Policy (`script-src 'self'`, no inline script or
+  style, `frame-ancestors 'none'`), `nosniff`, `Referrer-Policy: same-origin`,
+  `Cache-Control: no-store`. HTMX is vendored (`static/htmx.min.js`, 2.0.4, 0BSD licence in
+  `static/htmx.LICENSE`) with `eval` disabled.
+* Customer text is untrusted and always rendered through Jinja2 autoescaping.
+
+Put karya behind HTTPS (a reverse proxy such as Caddy or nginx) before exposing it beyond
+`127.0.0.1`.
+
+## Workflow switch (core)
+
+`Engine.set_workflow_enabled(name, enabled, *, actor="owner")`,
+`Engine.is_workflow_enabled(name)` and `Engine.disabled_workflows()` store the switched-off
+set in the `core` KV namespace (`workflows.disabled`). The router consults it on every
+lookup, so a disabled workflow is skipped for keyword, sticky, intent and default routing,
+domain events and the scheduler. Pending approvals from it can still be decided. This is
+separate from `workflows: {name: {enabled: false}}` in `karya.yaml`, which keeps a
+workflow from loading at all.

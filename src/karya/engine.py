@@ -55,6 +55,9 @@ OPT_IN_REPLY = (
     "subscribe ho gaye hain. Band karne ke liye STOP bhejein."
 )
 
+_STATE_NAMESPACE = "core"
+_DISABLED_KEY = "workflows.disabled"
+
 
 class ApprovalError(RuntimeError):
     """Raised for invalid approval decisions (unknown id, already decided, bad input)."""
@@ -138,7 +141,12 @@ class Engine:
             clock=self.clock,
         )
         self.gate = ToolGate(self.tools)
-        self.router = Router(list(self.workflows.values()), db=db, classifier=classifier)
+        self.router = Router(
+            list(self.workflows.values()),
+            db=db,
+            classifier=classifier,
+            is_enabled=self.is_workflow_enabled,
+        )
         self.runtime = AgentRuntime(
             provider,
             self.gate,
@@ -161,6 +169,31 @@ class Engine:
     async def stop(self) -> None:
         for connector in self.connectors.connectors():
             await connector.stop()
+
+    # ------------------------------------------------------------- workflow switch
+    def disabled_workflows(self) -> set[str]:
+        """Workflows switched off at runtime (persisted in the ``core`` KV namespace)."""
+        return set(self.db.kv(_STATE_NAMESPACE).get(_DISABLED_KEY, []))
+
+    def is_workflow_enabled(self, name: str) -> bool:
+        return name not in self.disabled_workflows()
+
+    def set_workflow_enabled(self, name: str, enabled: bool, *, actor: str = "owner") -> None:
+        """Switch a loaded workflow on or off without restarting. Routing, domain events
+        and the scheduler skip disabled workflows; pending approvals stay decidable."""
+        if name not in self.workflows:
+            raise KeyError(f"unknown workflow {name!r}")
+        disabled = self.disabled_workflows()
+        if enabled:
+            disabled.discard(name)
+        else:
+            disabled.add(name)
+        self.db.kv(_STATE_NAMESPACE).set(_DISABLED_KEY, sorted(disabled))
+        self.db.audit.record(
+            actor,
+            "workflow.enabled" if enabled else "workflow.disabled",
+            subject=f"workflow:{name}",
+        )
 
     # ------------------------------------------------------------------- inbound
     async def handle_event(self, event: Event) -> EngineResult:

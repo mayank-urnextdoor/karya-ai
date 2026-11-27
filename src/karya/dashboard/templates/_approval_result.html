@@ -1,0 +1,20 @@
+{% if item.approval.status == 'pending' %}
+{% include "_approval_card.html" %}
+{% else %}
+<article class="card approval approval-done" id="approval-{{ item.id }}" role="status">
+  {% set st = item.approval.status %}
+  {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
+  <p class="done-line">
+    <span class="badge badge-{{ 'ok' if st == 'executed' else ('danger' if st == 'failed' else 'neutral') }}">{{ {'executed': 'Approved', 'rejected': 'Rejected', 'failed': 'Failed'}[st] }}</span>
+    <span>{{ item.title }}</span>
+  </p>
+  {% if st == 'executed' %}
+  <p class="muted">{% if item.approval.risk == 'send' %}Sent{% else %}Done{% endif %}{% if item.approval.edited %} with your changes{% endif %}.</p>
+  {% elif st == 'failed' %}
+  <p class="notice notice-error">It was approved but did not go through: {{ item.approval.result }}</p>
+  {% else %}
+  <p class="muted">Nothing was sent.{% if item.approval.note %} Note: {{ item.approval.note }}{% endif %}</p>
+  {% endif %}
+</article>
+{% endif %}
+{% with oob = true %}{% include "_count.html" %}{% endwith %}

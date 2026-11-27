@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Conversations{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Conversations</h1>
+  <p class="muted">Every chat the assistant has handled, newest first.</p>
+</div>
+{% if threads %}
+<ul class="threads">
+  {% for t in threads %}
+  <li>
+    <a class="thread-link" href="{{ prefix }}/conversations/{{ t.id|path }}">
+      <span class="thread-top">
+        <span class="thread-name">{{ t.name }}</span>
+        <span class="thread-time">{{ t.updated_at|ago }}</span>
+      </span>
+      <span class="thread-tags">
+        <span class="badge badge-outline">{{ t.channel|channel }}</span>
+        {% if t.opted_out %}<span class="badge badge-danger">Opted out</span>{% endif %}
+        {% if t.pending %}<span class="badge badge-warn">{{ t.pending }} waiting for you</span>{% endif %}
+      </span>
+      <span class="thread-last">{% if t.last_direction == 'out' %}<span class="muted">Assistant: </span>{% endif %}{{ t.last_text|truncate(140) }}</span>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="empty">
+  <p class="empty-title">No conversations yet.</p>
+  <p>Chats appear here as soon as a customer writes in. You can <a href="{{ prefix }}/simulator">try the bot</a> yourself first.</p>
+</div>
+{% endif %}
+{% endblock %}

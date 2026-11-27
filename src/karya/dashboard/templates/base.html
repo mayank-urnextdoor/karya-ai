@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="same-origin">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false, "selfRequestsOnly": true}'>
+  <title>{% block title %}Dashboard{% endblock %} - {{ business }}</title>
+  <link rel="stylesheet" href="{{ prefix }}/static/app.css">
+  <script src="{{ prefix }}/static/htmx.min.js" defer></script>
+</head>
+<body{% if authed %} hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'{% endif %}>
+  <a class="skip" href="#main">Skip to content</a>
+  {% if authed %}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{{ prefix }}/">
+        <span class="brand-name">{{ business }}</span>
+        <span class="brand-sub">karya</span>
+      </a>
+      <form method="post" action="{{ prefix }}/logout" class="logout">
+        <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
+        <button type="submit" class="btn btn-quiet btn-sm">Sign out</button>
+      </form>
+    </div>
+    <nav class="nav" aria-label="Main">
+      <ul>
+        <li><a href="{{ prefix }}/" {% if nav == 'approvals' %}aria-current="page"{% endif %}>Approvals {% include "_count.html" %}</a></li>
+        <li><a href="{{ prefix }}/conversations" {% if nav == 'conversations' %}aria-current="page"{% endif %}>Conversations</a></li>
+        <li><a href="{{ prefix }}/runs" {% if nav == 'activity' %}aria-current="page"{% endif %}>Activity</a></li>
+        <li><a href="{{ prefix }}/workflows" {% if nav == 'workflows' %}aria-current="page"{% endif %}>Workflows</a></li>
+        <li><a href="{{ prefix }}/simulator" {% if nav == 'simulator' %}aria-current="page"{% endif %}>Try the bot</a></li>
+        <li><a href="{{ prefix }}/settings" {% if nav == 'settings' %}aria-current="page"{% endif %}>Settings</a></li>
+      </ul>
+    </nav>
+  </header>
+  {% endif %}
+  <main id="main" class="{% block main_class %}page{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

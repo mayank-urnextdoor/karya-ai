@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Approvals{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Waiting for you</h1>
+  <p class="muted">{% if pending %}The assistant has prepared {{ pending|length }} action{{ '' if pending|length == 1 else 's' }}. Nothing is sent until you approve.{% else %}Nothing needs your attention right now.{% endif %}</p>
+</div>
+{% if page_error %}<p class="notice notice-error" role="alert">{{ page_error }}</p>{% endif %}
+
+{% if pending %}
+<div class="cards">
+  {% for item in pending %}{% include "_approval_card.html" %}{% endfor %}
+</div>
+{% else %}
+<div class="empty">
+  <p class="empty-title">You are all caught up.</p>
+  <p>When the assistant wants to send a message that needs your OK, or a customer asks something only you can answer, it appears here. You can <a href="{{ prefix }}/simulator">try the bot</a> to see how it works.</p>
+</div>
+{% endif %}
+
+{% if decided %}
+<section class="section" aria-labelledby="recent-h">
+  <h2 id="recent-h">Recently decided</h2>
+  <ul class="rows">
+    {% for item in decided %}
+    <li class="row">
+      <span class="badge badge-{{ 'ok' if item.approval.status == 'executed' else ('danger' if item.approval.status == 'failed' else 'neutral') }}">
+        {{ {'executed': 'Approved', 'rejected': 'Rejected', 'failed': 'Failed'}[item.approval.status] }}{% if item.approval.edited %}, edited{% endif %}
+      </span>
+      <span class="row-main">{{ item.title }}</span>
+      <span class="row-meta">{{ item.approval.decided_at|ago }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endblock %}

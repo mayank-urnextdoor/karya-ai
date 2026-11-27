@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Workflows{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Workflows</h1>
+  <p class="muted">What the assistant does on its own and what it asks you about first. Switch a workflow off to stop it straight away.</p>
+</div>
+{% for title, items in groups.items() %}
+<section class="section" aria-labelledby="pack-{{ loop.index }}">
+  <h2 id="pack-{{ loop.index }}">{{ title }}</h2>
+  <div class="cards cards-2">
+    {% for wf in items %}{% include "_workflow.html" %}{% endfor %}
+  </div>
+</section>
+{% endfor %}
+{% endblock %}
