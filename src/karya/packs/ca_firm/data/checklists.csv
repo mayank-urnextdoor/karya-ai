@@ -1,0 +1,10 @@
+client_id,service,period,item,status,folder_link,submission_ref,updated_on
+C001,ITR,AY 2026-27,Form 16,pending,https://drive.example.com/restricted/C001,,2026-11-25
+C001,ITR,AY 2026-27,Bank interest certificates,pending,https://drive.example.com/restricted/C001,,2026-11-25
+C001,ITR,AY 2026-27,Capital gains statement,received,https://drive.example.com/restricted/C001,broker_cg_statement.pdf,2026-11-20
+C001,GST,Nov 2026,Sales invoices (Nov 2026),pending,https://drive.example.com/restricted/C001,,2026-12-01
+C001,GST,Nov 2026,Purchase invoices (Nov 2026),received,https://drive.example.com/restricted/C001,purchase_nov.zip,2026-12-03
+C002,GST,Nov 2026,Sales register (Nov 2026),pending,https://drive.example.com/restricted/C002,,2026-12-01
+C002,GST,Nov 2026,Purchase register (Nov 2026),pending,https://drive.example.com/restricted/C002,,2026-12-01
+C002,ITR,AY 2026-27,Rent receipts,received,https://drive.example.com/restricted/C002,rent_receipts.pdf,2026-10-10
+C003,ITR,AY 2026-27,Form 16,pending,https://drive.example.com/restricted/C003,,2026-11-25

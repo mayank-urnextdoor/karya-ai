@@ -1,0 +1,5 @@
+due_id,service,period,description,due_date,remind_days_before,source
+D-GSTR1-2026-11,GST,Nov 2026,GSTR-1 return,2026-12-11,3,SAMPLE DATE - verify against the current GSTN/CBIC notification before use
+D-GSTR3B-2026-11,GST,Nov 2026,GSTR-3B return,2026-12-20,7;2,SAMPLE DATE - verify against the current GSTN/CBIC notification before use
+D-ADVTAX-Q3,ADVANCE_TAX,FY 2026-27 Q3,Advance tax instalment,2026-12-15,5;1,SAMPLE DATE - verify against the current CBDT notification before use
+D-ITR-BELATED,ITR,AY 2026-27,Belated or revised ITR,2026-12-31,10,SAMPLE DATE - verify against the current CBDT notification before use

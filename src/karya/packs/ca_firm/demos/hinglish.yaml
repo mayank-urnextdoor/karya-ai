@@ -1,0 +1,87 @@
+title: "CA firm demo (Hinglish): GST checklist, ITR status, CA escalation, payment, reminders, opt-out"
+description: >
+  A Hinglish-speaking client asks which GST documents are pending, uploads one, checks
+  whether his ITR is filed and asks about late fees and ITC (escalated to the CA - the
+  agent never gives tax advice). His payment report is confirmed by the CA (money action).
+  The GSTR-3B reminder from the firm's sheet (sample date) reaches him in Hinglish, detected
+  from his own messages. He then opts out with "band karo", so the next reminder goes to
+  the other engaged client only; the CA rejects an invoice follow-up.
+start: "2026-12-12T18:00:00+05:30"
+channel: whatsapp
+customer: {name: Imran Shaikh, phone: "+919000000302"}
+steps:
+  - say: "Namaste, mere GST ke kaunse documents baaki hain?"
+    model:
+      - tool_calls:
+          - name: my_checklist
+            input: {service: GST}
+      - text: >-
+          Namaste Imran ji! November 2026 ke GST ke liye abhi Sales register aur Purchase
+          register dono baaki hain. Inhe apne secure folder mein upload kar dijiye:
+          https://drive.example.com/restricted/C002
+
+  - say: "Sales register abhi folder mein upload kar diya"
+    model:
+      - tool_calls:
+          - name: note_document_submitted
+            input: {service: GST, item: Sales register (Nov 2026)}
+      - text: >-
+          Shukriya ji! Sales register note kar liya hai, team verify kar legi. Purchase
+          register abhi baaki hai.
+
+  - say: "Mera ITR file ho gaya kya?"
+    model:
+      - tool_calls:
+          - name: my_engagement_status
+            input: {}
+      - text: >-
+          Ji haan, records ke hisaab se aapka ITR (AY 2026-27) 28 Oct 2026 ko file ho gaya
+          tha aur acknowledgement email par bheja gaya tha.
+
+  - say: "Aur agar 3B late hua to kitni late fee lagegi? ITC claim kar sakta hoon kya?"
+    model:
+      - tool_calls:
+          - name: escalate_to_owner
+            input:
+              category: other
+              summary: "Imran Shaikh (C002, GST Nov 2026) asks about GSTR-3B late fee and whether he can claim ITC."
+              draft_reply: "Imran ji, CA Mehta ne aapka sawaal dekh liya hai, woh yahin jawab denge."
+      - text: >-
+          Ye sawaal CA sahab hi bata payenge, maine CA Mehta ko bhej diya hai. Woh yahin
+          jawab denge.
+
+  - at: "2026-12-12T18:20:00+05:30"
+    approve: latest
+    model:
+      - text: NO_REPLY
+
+  - say: "Invoice INV-2026-011 ka payment kar diya, UPI ref 8812, Rs 5900"
+    model:
+      - tool_calls:
+          - name: my_invoices
+            input: {}
+      - tool_calls:
+          - name: report_payment
+            input: {invoice_id: INV-2026-011, amount_inr: 5900, reference: "UPI ref 8812"}
+      - text: >-
+          Dhanyavaad Imran ji! Rs 5,900 (UPI ref 8812) ki jaankari team ko de di hai, match
+          hone par confirm karenge.
+
+  - at: "2026-12-12T18:40:00+05:30"
+    approve: latest
+    model:
+      - text: "Dhanyavaad Imran ji, INV-2026-011 ka payment confirm ho gaya hai."
+
+  - at: "2026-12-13T10:00:00+05:30"
+
+  - at: "2026-12-13T10:05:00+05:30"
+    approve: 3
+
+  - at: "2026-12-13T10:30:00+05:30"
+    say: "band karo"
+
+  - at: "2026-12-18T10:00:00+05:30"
+
+  - at: "2026-12-18T10:05:00+05:30"
+    approve: 4
+    reject: 5

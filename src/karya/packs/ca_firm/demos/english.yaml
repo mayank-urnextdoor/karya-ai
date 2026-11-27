@@ -1,0 +1,74 @@
+title: "CA firm demo (English): checklist, tax question to the CA, payment, deadline and invoice reminders"
+description: >
+  An existing client checks his pending ITR documents and says he uploaded Form 16 (marked
+  "submitted" for staff to verify). His tax-regime question is escalated to the CA, who
+  approves the holding reply. He reports an invoice payment; recording it is a money action,
+  so the CA confirms it first. A week before the GSTR-3B date in the firm's sheet (sample
+  date) the CA approves - and so verifies - one reminder that goes to each engaged client in
+  their own language (Hinglish for Imran, from the sheet). An invoice follow-up approved at
+  21:30 waits for the end of quiet hours.
+start: "2026-12-07T09:30:00+05:30"
+channel: whatsapp
+customer: {name: Rohan Kulkarni, phone: "+919000000301"}
+steps:
+  - say: "Hi, which documents are still pending for my ITR?"
+    model:
+      - tool_calls:
+          - name: my_checklist
+            input: {service: ITR}
+      - text: >-
+          Hi Rohan! For your ITR (AY 2026-27) we are still waiting for your Form 16 and your
+          bank interest certificates. Your capital gains statement has been received. Please
+          upload them to your secure folder: https://drive.example.com/restricted/C001
+
+  - say: "I've uploaded the Form 16 to the folder just now."
+    model:
+      - tool_calls:
+          - name: note_document_submitted
+            input: {service: ITR, item: Form 16}
+      - text: >-
+          Thank you! I've noted that you uploaded Form 16; the team will verify it. The bank
+          interest certificates are still pending.
+
+  - say: "Also, should I choose the new tax regime or the old one this year? Which saves me more?"
+    model:
+      - tool_calls:
+          - name: escalate_to_owner
+            input:
+              category: other
+              summary: "Rohan Kulkarni (C001, ITR AY 2026-27) asks whether the new or old tax regime saves him more."
+              draft_reply: "Hi Rohan, CA Mehta has seen your question about the tax regime and will reply to you here."
+      - text: >-
+          That needs a CA's advice, so I've passed your question to CA Mehta, who will reply
+          to you here.
+
+  - at: "2026-12-07T09:50:00+05:30"
+    approve: latest
+
+  - say: "I paid invoice INV-2026-014 yesterday by UPI, ref 4471, Rs 11800."
+    model:
+      - tool_calls:
+          - name: my_invoices
+            input: {}
+      - tool_calls:
+          - name: report_payment
+            input: {invoice_id: INV-2026-014, amount_inr: 11800, reference: "UPI ref 4471"}
+      - text: >-
+          Thank you, Rohan. I've passed your payment of Rs 11,800 for INV-2026-014 (UPI ref
+          4471) to the team; they will confirm once it is matched.
+
+  - at: "2026-12-07T09:55:00+05:30"
+    approve: latest
+    note: "Matched in the bank statement"
+    model:
+      - text: "Thanks Rohan, your payment for invoice INV-2026-014 is now confirmed."
+
+  - at: "2026-12-13T10:00:00+05:30"
+
+  - at: "2026-12-13T10:05:00+05:30"
+    approve: 3
+
+  - at: "2026-12-13T21:30:00+05:30"
+    approve: 4
+
+  - at: "2026-12-14T09:00:00+05:30"
