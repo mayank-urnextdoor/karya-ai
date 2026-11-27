@@ -1,0 +1,5 @@
+student_id,student_name,batch,is_minor,student_phone,guardian_name,guardian_phone,guardian_consent,language
+S001,Aarav Rao,JEE-26-A,yes,+919000000411,Sunita Rao,+919000000401,yes,en
+S002,Ishita Verma,NEET-26-B,yes,,Rakesh Verma,+919000000402,yes,hinglish
+S003,Kabir Singh,JEE-26-A,no,+919000000403,,,,
+S004,Meera Joshi,JEE-26-A,yes,+919000000414,Anita Joshi,+919000000404,no,hi

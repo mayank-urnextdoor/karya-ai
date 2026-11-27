@@ -1,0 +1,4 @@
+announcement_id,batch,kind,date,time,reason,status
+A001,JEE-26-A,holiday,2026-12-25,,Christmas,draft
+A002,NEET-26-B,extra_class,2026-12-13,10:00,Organic chemistry revision,draft
+A003,ALL,reschedule,2026-12-31,11:00,,draft

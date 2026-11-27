@@ -1,0 +1,84 @@
+title: "Courier demo (English): tracking, failed delivery, redelivery, damage claim, opt-out"
+description: >
+  A receiver tracks her parcel (and cannot see someone else's), the rider's failed
+  attempt triggers a neutral redelivery request, she books a new slot, and a damage
+  claim on an older parcel goes to the owner, who edits the reply before it is sent.
+  Next morning each rider gets a route digest in their own language and the delivered
+  parcel triggers a proof-of-delivery request to the rider. After she opts out, a
+  later failed attempt is handed to the owner instead of messaging her.
+start: "2026-12-07T10:00:00+05:30"
+channel: whatsapp
+customer: {name: Neha Joshi, phone: "+919000000501"}
+steps:
+  - say: "Hi, where is my parcel SL10001?"
+    model:
+      - tool_calls:
+          - name: track_shipment
+            input: {awb: SL10001}
+      - text: >-
+          Hi Neha! Your parcel SL10001 (from Jaipur) is out for delivery today, Monday
+          7 Dec, in the 2:00-5:00 PM slot.
+
+  - say: "Can you also tell me the status of SL10003?"
+    model:
+      - tool_calls:
+          - name: track_shipment
+            input: {awb: SL10003}
+      - text: >-
+          I couldn't find SL10003 linked to your number. Please check the AWB, or ask the
+          person it is addressed to to message us from the number on the booking.
+
+  - at: "2026-12-07T15:40:00+05:30"
+    emit: {type: delivery.failed, raw: {awb: SL10001, reason: "Customer phone not reachable, gate locked"}}
+
+  - say: "Sorry I missed it. Please redeliver tomorrow morning."
+    model:
+      - tool_calls:
+          - name: logistics_delivery_slots
+            input: {day: "2026-12-08"}
+      - text: >-
+          No problem! Tomorrow (Tuesday 8 Dec) we can deliver 10:00 AM-1:00 PM, 2:00-5:00
+          PM or 5:00-8:00 PM. Shall I book the morning slot, 10:00 AM-1:00 PM?
+
+  - say: "Yes, 10 to 1 is fine"
+    model:
+      - tool_calls:
+          - name: logistics_reschedule_delivery
+            input: {awb: SL10001, day: "2026-12-08", slot: "10:00-13:00"}
+      - text: >-
+          Done. SL10001 will be delivered on Tuesday 8 Dec between 10:00 AM and 1:00 PM.
+
+  - say: "Also, my earlier parcel SL10002 arrived damaged, the box was crushed. I want a refund."
+    model:
+      - tool_calls:
+          - name: track_shipment
+            input: {awb: SL10002}
+      - tool_calls:
+          - name: escalate_to_owner
+            input:
+              category: complaint
+              summary: "Neha Joshi: SL10002 (delivered 3 Dec) arrived with a crushed box; asks for a refund."
+              draft_reply: "Hi Neha, we're sorry about SL10002. Our operations team will review your claim and get back to you."
+      - text: >-
+          I'm sorry about that. I've passed your claim for SL10002 to our operations team;
+          they will review it and reply to you here. Please keep the packaging and take a
+          few photos.
+
+  - at: "2026-12-07T16:20:00+05:30"
+    approve: latest
+    edit:
+      draft_reply: >-
+        Hi Neha, this is Rakesh from SwiftLane. Sorry about SL10002. Please share 2-3
+        photos of the box and item here; we review claims within 3 working days.
+    note: "Ops manager asked for photos"
+
+  - at: "2026-12-08T08:00:00+05:30"
+
+  - at: "2026-12-08T11:30:00+05:30"
+    emit: {type: shipment.delivered, raw: {awb: SL10001}}
+
+  - at: "2026-12-08T19:00:00+05:30"
+    say: "STOP"
+
+  - at: "2026-12-09T12:10:00+05:30"
+    emit: {type: delivery.failed, raw: {awb: SL10004, reason: "Address incomplete"}}

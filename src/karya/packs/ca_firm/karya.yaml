@@ -1,0 +1,55 @@
+# karya.yaml - sample profile for the `ca_firm` pack.
+# Everything here is example data for a fictional firm. Replace it with your firm's details.
+# Statutory due dates are NOT configured here or in code: they live in the firm-maintained
+# `due_dates` sheet (data/due_dates.csv holds SAMPLE dates - verify before use).
+pack: ca_firm
+
+business:
+  name: Mehta & Associates (Sample)
+  type: ca_firm
+  description: Chartered accountants for salaried individuals and small businesses - ITR, GST and TDS compliance. (Sample data.)
+  timezone: Asia/Kolkata
+  languages: [en, hi, hinglish]
+  address: "Office 12, Example Business Centre, Baner Road, Pune, Maharashtra"
+  phone: "+91 90000 00300"
+  hours:
+    mon: ["10:00-18:30"]
+    tue: ["10:00-18:30"]
+    wed: ["10:00-18:30"]
+    thu: ["10:00-18:30"]
+    fri: ["10:00-18:30"]
+    sat: ["10:00-14:00"]
+    sun: []
+  services:
+    engagements: [ITR filing, GST returns, TDS returns, advance tax computation]
+    reminder_channel: whatsapp
+    document_upload: "Each client has a restricted upload folder; the link is in their checklist."
+    payment_modes: [UPI, bank transfer, cheque]
+  policies:
+    tax_advice: "Tax questions are answered by a CA, not by the assistant."
+    documents: "Please do not send PAN, Aadhaar or bank details in chat; upload documents to your secure folder."
+    due_dates: "Due dates come only from the firm's due-date sheet, which the firm keeps current with notifications."
+    invoice_followup_days: [1, 7, 15]
+    invoice_escalate_after_days: 30
+  owner:
+    name: CA Nikhil Mehta
+    phone: "+919000000300"
+  owner_channel: whatsapp
+
+compliance:
+  quiet_hours: {start: "21:00", end: "09:00"}
+  max_outbound_per_contact_per_hour: 10
+
+llm:
+  provider: anthropic
+  model: claude-sonnet-5-5
+  effort: medium
+  max_steps: 8
+
+storage:
+  path: karya.db
+
+# Deadline reminders and invoice follow-ups always ask the CA first. Do not auto-approve
+# deadline reminders unless your due_dates sheet is reviewed after every notification.
+# workflows:
+#   ca_firm.invoice_followups: {auto_approve: [ca_send_invoice_reminder]}

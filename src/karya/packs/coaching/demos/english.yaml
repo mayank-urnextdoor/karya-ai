@@ -1,0 +1,75 @@
+title: "Coaching demo (English): admission enquiry, guardian consent, fee reminder, holiday notice"
+description: >
+  A parent asks about JEE fees and timings, asks for a rank guarantee (politely declined:
+  no institute can promise results), and enquires for her nephew, a minor, whose details
+  are saved only after she gives guardian consent. The 10:00 fee-reminder job proposes
+  one reminder per unpaid instalment (guardians for minors; the minor without recorded
+  consent is skipped and the director told); the director approves hers. A holiday
+  notice for the batch is approved during quiet hours, so it is delivered at 09:00.
+start: "2026-12-07T09:30:00+05:30"
+channel: whatsapp
+customer: {name: Sunita Rao, phone: "+919000000401"}
+steps:
+  - say: "Hi, what are the fees and batch timings for the JEE two-year course?"
+    model:
+      - tool_calls:
+          - name: coaching_course_info
+            input: {course: JEE2Y}
+      - text: >-
+          Hello! The JEE Main + Advanced (2-year) course is Rs 1,45,000, payable in 3
+          instalments. Batches: JEE-26-A on Mon-Fri, 4:00-7:00 PM, and JEE-26-W on
+          Sat-Sun, 9:00 AM-1:00 PM. There is also a free demo class every Saturday at
+          11:00. Would you like me to note an enquiry?
+
+  - say: "Can you guarantee my son will get a top rank if he joins?"
+    model:
+      - text: >-
+          I understand how much this matters. Honestly, no institute can guarantee a rank,
+          marks or selection, and we never promise that. What we do offer is regular
+          classes, weekly tests with feedback and doubt support from subject teachers.
+          The free Saturday demo class is a good way to see if it suits him.
+
+  - say: "OK. Please note an enquiry for my nephew Dev Rao, he is 16, for the weekend JEE batch. I am his guardian."
+    model:
+      - tool_calls:
+          - name: coaching_save_enquiry
+            input:
+              enquirer_name: Sunita Rao
+              relation: guardian
+              student_name: Dev Rao
+              student_age: 16
+              course: JEE2Y
+              preferred_batch: JEE-26-W
+      - text: >-
+          Happy to help. Since Dev is under 18, may we store his details and contact you
+          (as his guardian) about his admission? Please reply "yes" to confirm.
+
+  - say: "Yes, I agree, you can contact me about his admission."
+    model:
+      - tool_calls:
+          - name: coaching_save_enquiry
+            input:
+              enquirer_name: Sunita Rao
+              relation: guardian
+              student_name: Dev Rao
+              student_age: 16
+              course: JEE2Y
+              preferred_batch: JEE-26-W
+              guardian_consent: true
+      - text: >-
+          Thank you! Dev's enquiry for JEE-26-W (weekend batch) is saved as ENQ-0001. Our
+          admissions office will call you during office hours.
+
+  - at: "2026-12-07T10:00:00+05:30"
+
+  - at: "2026-12-07T10:20:00+05:30"
+    approve: 1
+
+  - at: "2026-12-07T11:00:00+05:30"
+    emit: {type: announcement.created, raw: {announcement_id: A001}}
+
+  - at: "2026-12-07T21:30:00+05:30"
+    approve: latest
+    note: "Approved late in the evening; quiet hours apply"
+
+  - at: "2026-12-08T09:00:00+05:30"

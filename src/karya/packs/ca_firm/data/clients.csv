@@ -1,0 +1,5 @@
+client_id,name,phone,email,services,language,consent
+C001,Rohan Kulkarni,+919000000301,rohan.sample@example.com,ITR;GST,en,yes
+C002,Imran Shaikh,+919000000302,,GST;ITR,hinglish,yes
+C003,Meera Joshi,+919000000303,,ITR;ADVANCE_TAX,hi,yes
+C004,Sample Traders LLP (Anil Patil),+919000000304,accounts@sampletraders.example,GST;TDS,en,no

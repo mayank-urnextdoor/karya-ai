@@ -1,0 +1,57 @@
+title: "Coaching demo (Hinglish): doubt to teacher, fee status, Hinglish reminder, opt-out"
+description: >
+  An adult student writes in Hinglish. His physics doubt goes straight to the physics
+  teacher (pre-approved: it only reaches staff). He checks his fee status, and the 10:00
+  reminder he later receives is in Hinglish because that is how he writes (the sheet
+  has no language for him). He asks whether selection is "pakka" and is told no one can
+  guarantee it. The director rejects one reminder. After he sends "band karo", the
+  holiday broadcast skips him.
+start: "2026-12-07T09:30:00+05:30"
+channel: whatsapp
+customer: {name: Kabir Singh, phone: "+919000000403"}
+steps:
+  - say: "Sir physics mein torque wala ek doubt hai, rotational motion ka numerical samajh nahi aa raha"
+    model:
+      - tool_calls:
+          - name: coaching_route_doubt
+            input:
+              subject: physics
+              question: "Rotational motion numerical on torque - not able to set up the torque equation"
+      - text: >-
+          Aapka doubt (D-0001) Physics ke Arjun Nair sir ko bhej diya gaya hai. Woh aapse
+          contact karenge ya class mein samjha denge.
+
+  - say: "Thank you. Meri fees kitni baaki hai?"
+    model:
+      - tool_calls:
+          - name: coaching_fee_status
+            input: {}
+      - text: >-
+          Kabir ji, aapki 2nd instalment Rs 48,000 ki hai aur uski due date Thursday 10 Dec
+          2026 hai. Payment UPI, bank transfer ya office mein card se ho sakta hai.
+
+  - at: "2026-12-07T10:00:00+05:30"
+
+  - at: "2026-12-07T10:10:00+05:30"
+    approve: 3
+
+  - at: "2026-12-07T10:15:00+05:30"
+    reject: 2
+    note: "Rakesh ji paid in cash yesterday; office will update the sheet"
+
+  - say: "Agar main crash course bhi join karun to kya mera selection pakka ho jayega?"
+    model:
+      - text: >-
+          Kabir ji, sach kahun to koi bhi institute rank, marks ya selection ki guarantee
+          nahi de sakta, aur hum aisa vaada nahi karte. JEE Main Crash Course (10 hafte,
+          Rs 28,000, Mon-Sat subah 7-10) mein revision aur regular tests hote hain. Chahein
+          to Saturday 11 baje free demo class dekh lijiye.
+
+  - at: "2026-12-07T12:00:00+05:30"
+    say: "band karo"
+
+  - at: "2026-12-07T12:30:00+05:30"
+    emit: {type: announcement.created, raw: {announcement_id: A001}}
+
+  - at: "2026-12-07T13:00:00+05:30"
+    approve: latest

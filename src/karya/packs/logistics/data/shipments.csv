@@ -1,0 +1,8 @@
+awb,sender_name,sender_phone,receiver_name,receiver_phone,origin,destination,address_area,status,last_update,expected_delivery,rider_id,attempts,delivery_date,delivery_slot,pod_ref,language
+SL10001,Kavya Handicrafts (Sample),+919000000520,Neha Joshi,+919000000501,Jaipur,Indore,Vijay Nagar,out_for_delivery,2026-12-07T08:40+05:30,2026-12-07,R01,0,2026-12-07,14:00-17:00,,en
+SL10002,Kavya Handicrafts (Sample),+919000000520,Neha Joshi,+919000000501,Jaipur,Indore,Vijay Nagar,delivered,2026-12-03T16:05+05:30,2026-12-03,R02,0,2026-12-03,14:00-17:00,pod/SL10002.jpg,en
+SL10003,Sample Books Depot,+919000000521,Sameer Khan,+919000000503,Bhopal,Indore,Vijay Nagar,out_for_delivery,2026-12-07T08:40+05:30,2026-12-07,R01,0,2026-12-07,10:00-13:00,,
+SL10004,Sample Electronics Hub,+919000000522,Neha Joshi,+919000000501,Mumbai,Indore,Vijay Nagar,in_transit,2026-12-07T06:10+05:30,2026-12-09,R02,0,2026-12-09,10:00-13:00,,en
+SL10005,Example Saree House,+919000000523,Aman Verma,+919000000502,Surat,Indore,Palasia,out_for_delivery,2026-12-07T09:15+05:30,2026-12-07,R02,0,2026-12-07,17:00-20:00,,
+SL10006,Sample Pharma Distributors,+919000000524,Aman Verma,+919000000502,Ahmedabad,Indore,Palasia,in_transit,2026-12-07T05:30+05:30,2026-12-08,R02,0,2026-12-08,10:00-13:00,,
+SL10008,Example Stationers,+919000000525,Pooja Rathore,+919000000504,Indore,Indore,Rau,booked,2026-12-06T18:20+05:30,2026-12-08,R01,0,2026-12-08,14:00-17:00,,hi
