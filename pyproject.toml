@@ -75,7 +75,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S"]
+"tests/**" = ["S", "PT018"]
 
 [tool.mypy]
 python_version = "3.11"
@@ -88,6 +88,11 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra"
+filterwarnings = [
+  "error::pytest.PytestUnraisableExceptionWarning",
+  # in-memory SQLite connections owned by short-lived test engines
+  "ignore:unclosed database:ResourceWarning",
+]
 
 [tool.coverage.run]
 source = ["karya"]

@@ -518,7 +518,14 @@ class Engine:
             },
         )
         if workflow.resume_after_approval and workflow.uses_llm:
-            await self._resume(approval, workflow, outcome_text)
+            try:
+                await self._resume(approval, workflow, outcome_text)
+            except Exception as exc:
+                # The decision itself already succeeded; a failed follow-up must not undo it.
+                log.exception("resuming run %s failed", approval.run_id)
+                self.db.runs.finish(
+                    approval.run_id, "failed", error=f"resume: {type(exc).__name__}"
+                )
 
     async def _resume(self, approval: Approval, workflow: Workflow, outcome_text: str) -> None:
         """Continue the original agent run with the owner's decision as new input."""

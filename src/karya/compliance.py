@@ -26,7 +26,8 @@ __all__ = [
 
 _PHONE = re.compile(r"(?<![\w+])(?:\+?\d[\d\s-]{8,}\d)(?!\w)")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_AADHAAR = re.compile(r"\b\d{4}\s?\d{4}\s?\d{4}\b")
+# Spaced 12-digit form; unspaced long numbers are caught by the phone pattern anyway.
+_AADHAAR = re.compile(r"(?<![\d+])\d{4} \d{4} \d{4}(?!\d)")
 _PAN = re.compile(r"\b[A-Z]{5}\d{4}[A-Z]\b")
 
 
