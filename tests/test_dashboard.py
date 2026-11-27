@@ -17,7 +17,7 @@ from karya.pack import get_pack
 from karya.profile import load_config
 from karya.storage import Database
 
-TOKEN = "dashboard-test-token"
+TOKEN = "dashboard-test-token-0123456789"
 HX = {"HX-Request": "true"}
 CSRF_RE = re.compile(r'name="csrf_token" value="([^"]+)"')
 

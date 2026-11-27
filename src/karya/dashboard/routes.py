@@ -27,13 +27,12 @@ from karya.dashboard.auth import (
     SESSION_COOKIE,
     Session,
     SessionStore,
-    client_key,
     csrf_ok,
     same_origin,
 )
 from karya.engine import ApprovalError, Engine
 from karya.events import Contact, Event
-from karya.security import constant_time_equals
+from karya.security import FailureLimiter, constant_time_equals
 
 __all__ = ["DASHBOARD_PREFIX", "mount_dashboard"]
 
@@ -62,9 +61,18 @@ class _LoginRequiredError(Exception):
         self.location = location
 
 
-def mount_dashboard(app: FastAPI, engine: Engine, *, admin_token: str | None) -> SessionStore:
-    """Mount the owner dashboard at ``/dashboard`` (and redirect ``/`` to it)."""
-    store = SessionStore(admin_token=admin_token)
+def mount_dashboard(
+    app: FastAPI,
+    engine: Engine,
+    *,
+    admin_token: str | None,
+    limiter: FailureLimiter | None = None,
+) -> SessionStore:
+    """Mount the owner dashboard at ``/dashboard`` (and redirect ``/`` to it).
+
+    ``limiter`` throttles failed logins; pass the admin API's so both share one budget.
+    """
+    store = SessionStore(admin_token=admin_token, limiter=limiter or FailureLimiter())
     app.state.dashboard_path = DASHBOARD_PREFIX
     app.mount(
         f"{DASHBOARD_PREFIX}/static",
@@ -232,15 +240,15 @@ def _router(engine: Engine, store: SessionStore) -> APIRouter:
         field_value = form.get(CSRF_FIELD, "")
         if not cookie or not same_origin(request) or not constant_time_equals(cookie, field_value):
             return _login_form(request, "Your sign-in form expired. Please try again.", 403)
-        client = client_key(request)
-        if store.too_many_failures(client):
+        client = store.limiter.client_key(request)
+        if store.limiter.blocked(client):
             engine.db.audit.record("dashboard", "dashboard.login_throttled")
             return _login_form(request, "Too many attempts. Wait a few minutes and try again.", 429)
         if not store.check_token(form.get("token", "")):
-            store.record_failure(client)
+            store.limiter.record_failure(client)
             engine.db.audit.record("dashboard", "dashboard.login_failed")
             return _login_form(request, "That access token is not right.", 401)
-        store.clear_failures(client)
+        store.limiter.clear(client)
         _, cookie_value = store.create()
         engine.db.audit.record("owner:dashboard", "dashboard.login")
         response = redirect(f"{DASHBOARD_PREFIX}/")

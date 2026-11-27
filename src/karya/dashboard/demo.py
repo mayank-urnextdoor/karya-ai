@@ -26,6 +26,7 @@ from karya.llm.base import LLMRequest, LLMResponse, Usage
 from karya.llm.scripted import ScriptedProvider
 from karya.pack import get_pack
 from karya.profile import load_config
+from karya.security import AdminTokenError, check_admin_token
 from karya.storage import Database
 
 __all__ = ["DemoClock", "build_demo", "main"]
@@ -274,6 +275,10 @@ def main() -> None:  # pragma: no cover - manual entry point
     import uvicorn
 
     token = os.environ.get("KARYA_ADMIN_TOKEN") or secrets.token_urlsafe(18)
+    try:
+        check_admin_token(token)
+    except AdminTokenError as exc:
+        raise SystemExit(str(exc)) from exc
     app, engine, clock, provider = build_demo(token)
 
     async def prepare() -> None:

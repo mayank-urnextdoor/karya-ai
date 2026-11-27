@@ -11,7 +11,7 @@ from karya.app import create_app
 from karya.cli import app as cli_app
 from karya.llm.scripted import ScriptedProvider
 
-TOKEN = "test-token"
+TOKEN = "test-token-0123456789abcdef"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 
@@ -104,3 +104,77 @@ def test_non_ascii_bearer_token_is_401_not_500(make_engine: EngineFactory) -> No
     with TestClient(create_app(make_engine(), admin_token=TOKEN)) as client:
         bad = {"Authorization": "Bearer tökén".encode()}
         assert client.get("/approvals", headers=bad).status_code == 401
+
+
+# ------------------------------------------------------------- admin brute force
+def test_weak_admin_token_is_refused(make_engine: EngineFactory) -> None:
+    from karya.security import AdminTokenError
+
+    with pytest.raises(AdminTokenError, match="at least 24"):
+        create_app(make_engine(), admin_token="short-token")
+
+
+def test_cli_run_refuses_a_weak_admin_token(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import uvicorn
+
+    runner = CliRunner()
+    assert (
+        runner.invoke(cli_app, ["init", "--pack", "clinic", "--dir", str(tmp_path)]).exit_code == 0
+    )
+    monkeypatch.setenv("KARYA_ADMIN_TOKEN", "hunter2")
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: pytest.fail("must not start"))
+    result = runner.invoke(cli_app, ["run", "--config", str(tmp_path / "karya.yaml")])
+    assert result.exit_code == 2
+    assert "too short" in result.output
+
+
+def test_admin_api_failures_are_throttled_and_shared_with_dashboard(
+    make_engine: EngineFactory,
+) -> None:
+    from karya.dashboard.routes import DASHBOARD_PREFIX
+
+    with TestClient(create_app(make_engine(), admin_token=TOKEN)) as client:
+        wrong = {"Authorization": "Bearer wrong"}
+        assert [client.get("/approvals", headers=wrong).status_code for _ in range(5)] == [401] * 5
+        throttled = client.get("/approvals", headers=AUTH)  # even the right token now
+        assert throttled.status_code == 429 and throttled.headers["Retry-After"] == "300"
+        login = client.get(f"{DASHBOARD_PREFIX}/login")
+        csrf = login.text.split('name="csrf_token" value="')[1].split('"')[0]
+        response = client.post(
+            f"{DASHBOARD_PREFIX}/login", data={"csrf_token": csrf, "token": TOKEN}
+        )
+        assert response.status_code == 429  # one budget for the API and the dashboard
+
+
+def test_limiter_keys_by_forwarded_for_only_when_trusted() -> None:
+    from starlette.requests import Request
+
+    from karya.security import FailureLimiter
+
+    def request(xff: str | None) -> Request:
+        headers = [(b"x-forwarded-for", xff.encode())] if xff else []
+        return Request({"type": "http", "headers": headers, "client": ("10.0.0.1", 1)})
+
+    assert FailureLimiter().client_key(request("1.2.3.4")) == "10.0.0.1"
+    trusted = FailureLimiter(trust_proxy=True)
+    assert trusted.client_key(request("6.6.6.6, 1.2.3.4")) == "1.2.3.4"  # proxy appended
+    assert trusted.client_key(request(None)) == "10.0.0.1"
+
+
+def test_limiter_global_cap_and_window() -> None:
+    from karya.security import FailureLimiter
+
+    now = [0.0]
+    limiter = FailureLimiter(max_failures=3, max_global_failures=10, now=lambda: now[0])
+    for i in range(9):
+        limiter.record_failure(f"client-{i}")  # one failure each: nobody blocked yet
+    assert not limiter.blocked("client-0") and not limiter.blocked("owner")
+    limiter.record_failure("client-9")
+    assert limiter.blocked("owner")  # rotating keys cannot buy unlimited guesses
+    now[0] = 301.0
+    assert not limiter.blocked("owner")
+    for _ in range(3):
+        limiter.record_failure("attacker")
+    assert limiter.blocked("attacker") and not limiter.blocked("owner")

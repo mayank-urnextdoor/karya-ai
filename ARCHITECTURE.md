@@ -478,7 +478,8 @@ EngineResult(event_id, workflow, route_reason, run_id, status, reply, sends, app
 build_engine(config, *, base_dir, provider=None, clock=None, db=None, connectors=None, classifier=None)
 build_registry(settings: ConnectorsConfig, *, clock, db, profile, on_send=None) -> ConnectorRegistry
 default_registry(clock, *, on_send=None) -> ConnectorRegistry
-create_app(engine, *, scheduler=None, admin_token=None) -> FastAPI
+create_app(engine, *, scheduler=None, admin_token=None, dashboard=True, trust_proxy=None)
+    -> FastAPI   # AdminTokenError if admin_token < 24 chars; trust_proxy: KARYA_TRUST_PROXY
 ```
 
 `karya` (the CLI) reconfigures stdout/stderr to UTF-8 with `errors="replace"` at start, so
@@ -538,6 +539,12 @@ packs and connectors get them without extra code.
   `inbound.budget_exceeded`). The engine runs one message at a time per thread (a
   per-thread `asyncio.Lock`), and the WhatsApp webhook handles at most
   `max_concurrent_events` (8) events at once.
+- **Admin authentication.** `KARYA_ADMIN_TOKEN` must be at least 24 characters
+  (`karya.security.check_admin_token`). Secrets are compared as UTF-8 bytes in constant
+  time (`constant_time_equals`). Failed bearer tokens and dashboard logins share a
+  `FailureLimiter`: 5 failures per client per 5 minutes, plus a global cap of 100; the
+  client key is the peer address, or the last `X-Forwarded-For` hop with
+  `KARYA_TRUST_PROXY=1` (see docs/dashboard.md for the trade-off).
 - **Inbox robustness.** The email connector parses each header defensively and flags mail
   it still cannot process with `$KaryaFailed` (audited as `email.unprocessable`), so bad
   mail can never block the mail behind it.

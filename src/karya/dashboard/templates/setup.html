@@ -6,7 +6,7 @@
   <h1>Set an access token first</h1>
   <p>The dashboard is switched off because no access token is configured. This keeps your customers' messages private until you choose a password-like token.</p>
   <ol class="steps">
-    <li>Pick a long random token, for example with <code>python -c "import secrets; print(secrets.token_urlsafe(32))"</code></li>
+    <li>Pick a long random token (at least 24 characters; shorter ones are refused), for example with <code>python -c "import secrets; print(secrets.token_urlsafe(32))"</code></li>
     <li>Start karya with it set:
       <pre><code>KARYA_ADMIN_TOKEN=your-token karya run</code></pre>
       On Windows PowerShell: <code>$env:KARYA_ADMIN_TOKEN = "your-token"; karya run</code>

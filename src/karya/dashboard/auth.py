@@ -12,7 +12,8 @@ Design
 * Every POST must carry the session's CSRF token (form field ``csrf_token`` or header
   ``X-CSRF-Token``) and, when the browser sends an ``Origin`` header, it must match the
   host. The login form itself uses a double-submit cookie.
-* Failed logins are rate limited per client address.
+* Failed logins are rate limited by :class:`karya.security.FailureLimiter`, shared with
+  the JSON admin API (per client, plus a global cap; ``KARYA_TRUST_PROXY``).
 * Nothing secret is ever rendered into templates or written to logs: templates only see
   the per-session CSRF token.
 """
@@ -23,13 +24,12 @@ import hashlib
 import hmac
 import secrets
 import time
-from collections import deque
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 from fastapi import Request
 
-from karya.security import constant_time_equals
+from karya.security import FailureLimiter, constant_time_equals
 
 __all__ = ["CSRF_FIELD", "LOGIN_CSRF_COOKIE", "SESSION_COOKIE", "Session", "SessionStore"]
 
@@ -52,10 +52,8 @@ class SessionStore:
 
     admin_token: str | None
     ttl_seconds: int = 12 * 3600
-    max_failures: int = 5
-    failure_window_seconds: int = 300
+    limiter: FailureLimiter = field(default_factory=FailureLimiter)
     _sessions: dict[str, Session] = field(default_factory=dict)
-    _failures: dict[str, deque[float]] = field(default_factory=dict)
 
     @property
     def enabled(self) -> bool:
@@ -75,22 +73,6 @@ class SessionStore:
         if not self.admin_token:
             return False
         return constant_time_equals(candidate, self.admin_token)
-
-    # ---------------------------------------------------------- rate limiting
-    def too_many_failures(self, client: str) -> bool:
-        attempts = self._failures.get(client)
-        if not attempts:
-            return False
-        cutoff = time.monotonic() - self.failure_window_seconds
-        while attempts and attempts[0] < cutoff:
-            attempts.popleft()
-        return len(attempts) >= self.max_failures
-
-    def record_failure(self, client: str) -> None:
-        self._failures.setdefault(client, deque()).append(time.monotonic())
-
-    def clear_failures(self, client: str) -> None:
-        self._failures.pop(client, None)
 
     # --------------------------------------------------------------- sessions
     def create(self) -> tuple[Session, str]:
@@ -136,7 +118,3 @@ def same_origin(request: Request) -> bool:
     if not origin or origin == "null":
         return origin is None
     return urlsplit(origin).netloc == request.headers.get("host", "")
-
-
-def client_key(request: Request) -> str:
-    return request.client.host if request.client else "unknown"

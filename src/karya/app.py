@@ -16,7 +16,9 @@ Routes
                                         installed, see ``karya.dashboard``)
 
 Admin routes require ``Authorization: Bearer <KARYA_ADMIN_TOKEN>``. If no token is
-configured they return 503 rather than running unauthenticated.
+configured they return 503 rather than running unauthenticated; a token shorter than 24
+characters is refused at start-up. Failed attempts are throttled (429) together with
+dashboard logins, see :class:`karya.security.FailureLimiter`.
 """
 
 from __future__ import annotations
@@ -28,7 +30,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from karya.connectors.fakes import SimulatorConnector
@@ -36,7 +38,12 @@ from karya.engine import ApprovalError, Engine
 from karya.events import Contact, Event
 from karya.models import Approval, ApprovalStatus, RunRecord
 from karya.scheduler import Scheduler
-from karya.security import constant_time_equals
+from karya.security import (
+    FailureLimiter,
+    check_admin_token,
+    constant_time_equals,
+    trust_proxy_from_env,
+)
 
 __all__ = ["create_app"]
 
@@ -68,7 +75,17 @@ def create_app(
     scheduler: Scheduler | None = None,
     admin_token: str | None = None,
     dashboard: bool = True,
+    trust_proxy: bool | None = None,
 ) -> FastAPI:
+    """Build the app. Raises :class:`~karya.security.AdminTokenError` for an admin token
+    shorter than 24 characters. ``trust_proxy`` (default: ``KARYA_TRUST_PROXY``) keys the
+    failed-login throttle by ``X-Forwarded-For``; see :class:`~karya.security.FailureLimiter`.
+    """
+    check_admin_token(admin_token)
+    limiter = FailureLimiter(
+        trust_proxy=trust_proxy_from_env() if trust_proxy is None else trust_proxy
+    )
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         await engine.setup()
@@ -85,12 +102,24 @@ def create_app(
 
     app = FastAPI(title="karya", version="0.1.0", lifespan=lifespan)
 
-    def require_admin(authorization: Annotated[str | None, Header()] = None) -> None:
+    def require_admin(
+        request: Request, authorization: Annotated[str | None, Header()] = None
+    ) -> None:
         if not admin_token:
             raise HTTPException(503, "admin API disabled: set KARYA_ADMIN_TOKEN")
+        client = limiter.client_key(request)
+        if limiter.blocked(client):
+            raise HTTPException(
+                429,
+                "too many failed attempts; try again later",
+                headers={"Retry-After": str(int(limiter.window_seconds))},
+            )
         expected = f"Bearer {admin_token}"
         if authorization is None or not constant_time_equals(authorization, expected):
+            limiter.record_failure(client)
+            engine.db.audit.record("api", "api.auth_failed")
             raise HTTPException(401, "invalid or missing bearer token")
+        limiter.clear(client)
 
     admin = [Depends(require_admin)]
 
@@ -181,6 +210,6 @@ def create_app(
         except ImportError:  # the optional `dashboard` extra (Jinja2) is not installed
             log.info("dashboard disabled: pip install 'karya[dashboard]'")
         else:
-            mount_dashboard(app, engine, admin_token=admin_token)
+            mount_dashboard(app, engine, admin_token=admin_token, limiter=limiter)
 
     return app

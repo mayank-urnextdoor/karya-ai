@@ -15,7 +15,8 @@ export KARYA_ADMIN_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsa
 karya run                      # then open http://127.0.0.1:8000/dashboard/
 ```
 
-On Windows PowerShell set the token with `$env:KARYA_ADMIN_TOKEN = "..."`.
+On Windows PowerShell set the token with `$env:KARYA_ADMIN_TOKEN = "..."`. A token
+shorter than 24 characters is refused at start-up (`karya run` exits with an error).
 
 Try it offline with sample clinic data (no API key, scripted model turns, illustrative
 token counts):
@@ -50,9 +51,19 @@ Every form also works without JavaScript (plain POST and redirect).
 
 * **No token, no dashboard.** If `KARYA_ADMIN_TOKEN` is unset the dashboard shows setup
   instructions and refuses to sign anyone in (HTTP 503), like the JSON admin API.
-* **Login** compares the token in constant time. Five failures in five minutes from one
-  address are throttled. Successes, failures and throttling are written to the audit log
-  (never the token).
+* **Login** compares the token in constant time. Failed sign-ins and failed bearer
+  tokens on the JSON admin API share one throttle (`karya.security.FailureLimiter`): five
+  failures in five minutes from one client block that client, and 100 failures from all
+  clients together block everyone for the rest of the window (HTTP 429). Successes,
+  failures and throttling are written to the audit log (never the token).
+* **Behind a reverse proxy** every request comes from the proxy's address, so by default
+  one client's mistakes throttle everybody. Set `KARYA_TRUST_PROXY=1` to key the throttle
+  by the last `X-Forwarded-For` entry, the one your proxy appends. Only do this when karya
+  is reachable *only* through that proxy (bound to `127.0.0.1` or firewalled): otherwise a
+  client can send its own `X-Forwarded-For` and pick a fresh key for every guess. The
+  global cap is what bounds guessing in that case; its cost is that a determined attacker
+  can make sign-in unavailable for a few minutes (the CLI still works). With a 24+
+  character random token, guessing is hopeless anyway.
 * **Session**: a random server-side session id in a cookie signed with HMAC-SHA256 (key
   derived from the admin token, so rotating the token signs everyone out). The cookie is
   `HttpOnly`, `SameSite=Strict`, `Path=/dashboard`, `Secure` over HTTPS, and expires

@@ -34,6 +34,7 @@ from karya.llm.scripted import ScriptedProvider
 from karya.models import Approval
 from karya.pack import Pack, discover_packs, get_pack
 from karya.profile import KaryaConfig, load_config
+from karya.security import AdminTokenError, check_admin_token
 from karya.storage import Database
 
 app = typer.Typer(
@@ -255,13 +256,18 @@ def run(
     from karya.scheduler import Scheduler
 
     _setup_logging(verbose)
+    token = os.environ.get("KARYA_ADMIN_TOKEN")
+    try:
+        check_admin_token(token)
+    except AdminTokenError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(2) from exc
     cfg = _load_or_exit(config)
     try:
         engine = build_engine(cfg, base_dir=config.parent.resolve())
     except MissingAPIKeyError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(2) from exc
-    token = os.environ.get("KARYA_ADMIN_TOKEN")
     if not token:
         console.print(
             "[yellow]KARYA_ADMIN_TOKEN not set: admin routes and the dashboard are "
