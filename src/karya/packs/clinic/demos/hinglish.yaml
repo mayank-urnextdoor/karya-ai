@@ -1,0 +1,59 @@
+title: "Clinic demo (Hinglish): booking, reschedule, fees, opt-out"
+description: >
+  A patient books and then reschedules in Hinglish (the agent calls two tools in
+  parallel), asks about fees, receives the automatic reminder, and then opts out with
+  "band karo". The doctor later approves a feedback request, but the opt-out wins and
+  the message is blocked.
+start: "2026-12-08T19:30:00+05:30"
+channel: whatsapp
+customer: {name: Rahul, phone: "+919000000102"}
+steps:
+  - say: "Namaste, kal shaam ko appointment mil sakta hai?"
+    model:
+      - tool_calls:
+          - name: find_free_slots
+            input: {day: "2026-12-09", part_of_day: evening}
+      - text: >-
+          Namaste ji! Kal (Wednesday 9 Dec) shaam ko ye time khali hain: 5:00, 5:20,
+          5:40, 6:00, 6:20, 6:40, 7:00 aur 7:20 PM. Kaunsa time theek rahega, aur patient
+          ka poora naam kya hai?
+
+  - say: "5:20 wala theek hai. Naam Rahul Verma"
+    model:
+      - tool_calls:
+          - name: book_appointment
+            input: {start: "2026-12-09T17:20", patient_name: Rahul Verma}
+      - text: >-
+          Ho gaya ji! Rahul Verma ka appointment Wednesday 9 Dec, shaam 5:20 baje Dr.
+          Anjali Sharma ke saath book hai. Badalna ho to kam se kam 2 ghante pehle bata
+          dijiye.
+
+  - say: "Sorry, kal nahi ho payega. Parso same time pe shift kar do"
+    model:
+      - tool_calls:
+          - name: list_my_appointments
+            input: {}
+          - name: find_free_slots
+            input: {day: "2026-12-10", part_of_day: evening}
+      - tool_calls:
+          - name: reschedule_appointment
+            input: {appointment_id: apt_0001, new_start: "2026-12-10T17:20"}
+      - text: >-
+          Koi baat nahi ji. Aapka appointment ab Thursday 10 Dec, shaam 5:20 baje ka hai.
+
+  - say: "Doctor sahab ki fees kitni hai?"
+    model:
+      - text: >-
+          Consultation fee Rs 500 hai, aur 7 din ke andar follow-up ke liye Rs 300. Payment
+          cash, UPI ya card se kar sakte hain.
+
+  - at: "2026-12-09T18:00:00+05:30"
+
+  - at: "2026-12-09T21:30:00+05:30"
+    say: "band karo"
+
+  - at: "2026-12-10T17:50:00+05:30"
+    emit: {type: appointment.completed, raw: {appointment_id: apt_0001}}
+
+  - at: "2026-12-10T18:05:00+05:30"
+    approve: latest

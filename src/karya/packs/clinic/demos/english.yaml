@@ -1,0 +1,68 @@
+title: "Clinic demo (English): FAQ, booking, a medical question, reminder, feedback"
+description: >
+  A patient asks about timings and fees, books a slot, then asks a medical question that
+  is escalated to the doctor. The day-before reminder goes out automatically; the
+  post-visit feedback request waits for the doctor's approval and, because it was
+  approved during quiet hours, is delivered the next morning.
+start: "2026-12-07T10:00:00+05:30"
+channel: whatsapp
+customer: {name: Priya Sharma, phone: "+919000000101"}
+steps:
+  - say: "Hi! What are your clinic timings and consultation fee?"
+    model:
+      - text: >-
+          Hello! Sharma Family Clinic is open Monday to Friday 10:00 AM-1:00 PM and
+          5:00-8:00 PM, and Saturday 10:00 AM-1:00 PM (closed Sunday). The consultation
+          fee is Rs 500, and a follow-up within 7 days is Rs 300. Would you like to book
+          an appointment?
+
+  - say: "Yes, can I book an appointment for tomorrow morning?"
+    model:
+      - tool_calls:
+          - name: find_free_slots
+            input: {day: "2026-12-08", part_of_day: morning}
+      - text: >-
+          Tomorrow (Tuesday 8 Dec) morning these times are free: 10:00, 10:20, 10:40,
+          11:00, 11:20, 11:40, 12:00 and 12:20. Which one suits you, and what is the
+          patient's name?
+
+  - say: "10:20 please, for Priya Sharma"
+    model:
+      - tool_calls:
+          - name: book_appointment
+            input: {start: "2026-12-08T10:20", patient_name: Priya Sharma}
+      - text: >-
+          Done! Priya Sharma is booked for Tuesday 8 Dec at 10:20 AM with Dr. Anjali
+          Sharma. If you need to change it, please let us know at least 2 hours before.
+
+  - say: "Also I've had a mild fever since yesterday. Should I take paracetamol before coming?"
+    model:
+      - tool_calls:
+          - name: escalate_to_owner
+            input:
+              category: medical
+              summary: "Priya Sharma (booked Tue 10:20): mild fever since yesterday, asks whether to take paracetamol before the visit."
+              draft_reply: "Hi Priya, Dr. Sharma has seen your message and will reply to you here shortly."
+      - text: >-
+          I'm not able to give medical advice, but I've passed your question to Dr.
+          Sharma and she will reply to you here. If you develop difficulty breathing or
+          feel very unwell, please call 112 or go to the nearest emergency department.
+
+  - at: "2026-12-07T10:12:00+05:30"
+    approve: latest
+    edit:
+      draft_reply: >-
+        Hi Priya, Dr. Sharma here. Please rest, drink plenty of fluids and note your
+        temperature a few times today; bring the readings tomorrow and we will examine
+        you properly. If you feel worse tonight, call the clinic number.
+    note: "Doctor rewrote the reply herself"
+
+  - at: "2026-12-07T18:00:00+05:30"
+
+  - at: "2026-12-08T12:50:00+05:30"
+    emit: {type: appointment.completed, raw: {appointment_id: apt_0001}}
+
+  - at: "2026-12-08T21:15:00+05:30"
+    approve: latest
+
+  - at: "2026-12-09T09:00:00+05:30"

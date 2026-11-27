@@ -1,0 +1,54 @@
+# karya.yaml - sample profile for the `clinic` pack.
+# Everything here is example data. Replace it with your clinic's real details.
+pack: clinic
+
+business:
+  name: Sharma Family Clinic
+  type: clinic
+  description: General physician clinic for families. (Sample data.)
+  timezone: Asia/Kolkata
+  languages: [en, hi, hinglish]
+  address: "Shop 4, Example Market, Sector 0, Gurugram, Haryana"
+  phone: "+91 90000 00000"
+  hours:
+    mon: ["10:00-13:00", "17:00-20:00"]
+    tue: ["10:00-13:00", "17:00-20:00"]
+    wed: ["10:00-13:00", "17:00-20:00"]
+    thu: ["10:00-13:00", "17:00-20:00"]
+    fri: ["10:00-13:00", "17:00-20:00"]
+    sat: ["10:00-13:00"]
+    sun: []
+  services:
+    doctor: "Dr. Anjali Sharma (MBBS, General Physician)"
+    consultation_fee_inr: 500
+    follow_up_fee_inr: 300
+    follow_up_window_days: 7
+    appointment_minutes: 20
+    payment_modes: [cash, UPI, card]
+  policies:
+    cancellation: "Please cancel or reschedule at least 2 hours before your slot."
+    emergencies: "We are not an emergency service. In an emergency call 112 or go to the nearest hospital."
+    walk_ins: "Walk-ins are seen only when a slot is free."
+    medical_advice: "Medical questions are answered by the doctor, not by the assistant."
+  owner:
+    name: Dr. Anjali Sharma
+    phone: "+919000000000"
+  owner_channel: whatsapp
+
+compliance:
+  quiet_hours: {start: "21:00", end: "09:00"}
+  max_outbound_per_contact_per_hour: 10
+
+llm:
+  provider: anthropic
+  model: claude-sonnet-5-5
+  effort: medium
+  max_steps: 8
+
+storage:
+  path: karya.db
+
+# Per-workflow approval overrides. Uncomment to let feedback requests go out without
+# asking the doctor each time (reminders are pre-approved by the pack already).
+# workflows:
+#   clinic.feedback: {auto_approve: [send_message]}
