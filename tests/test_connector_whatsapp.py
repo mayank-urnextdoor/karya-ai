@@ -5,6 +5,7 @@ Fully offline: Graph API calls go to an ``httpx.MockTransport``.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -594,3 +595,26 @@ async def test_webhook_to_engine_reply_round_trip(
     assert response.status_code == 200
     assert [b["text"]["body"] for b in graph.bodies] == ["We are open 10:00-13:00 today."]
     assert graph.bodies[0]["to"] == "919000000101"
+
+
+async def test_background_dispatch_concurrency_is_bounded() -> None:
+    connector = make_connector(max_concurrent_events=2)
+    release = asyncio.Event()
+    active = peak = 0
+
+    async def slow_sink(event: Event) -> None:
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await release.wait()
+        active -= 1
+
+    await connector.start(slow_sink)
+    payload = envelope([text_msg(f"hi {i}", wamid=f"wamid.B{i}") for i in range(6)])
+    assert await connector.handle_payload(payload, background=True) == 6
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert peak == 2
+    release.set()
+    await connector.drain()
+    assert peak == 2 and active == 0

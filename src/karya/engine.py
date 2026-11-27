@@ -12,10 +12,12 @@ Typical wiring (``karya run`` and ``karya simulate`` do this for you)::
 
 from __future__ import annotations
 
+import asyncio
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -51,6 +53,10 @@ OPT_OUT_REPLY = (
     "Reply START to subscribe again. / Aapko ab humse aur messages nahi aayenge. "
     "Dobara shuru karne ke liye START bhejein."
 )
+HOLDING_REPLY = (
+    "Thanks for your messages. Our team will get back to you shortly. / Aapke messages "
+    "mil gaye hain, hamari team jaldi aapse sampark karegi."
+)
 OPT_IN_REPLY = (
     "You are subscribed again. Reply STOP at any time to unsubscribe. / Aap dobara "
     "subscribe ho gaye hain. Band karne ke liye STOP bhejein."
@@ -59,6 +65,8 @@ OPT_IN_REPLY = (
 _STATE_NAMESPACE = "core"
 _DISABLED_KEY = "workflows.disabled"
 _UNVERIFIED_RUN = "run.unverified_sender:"
+_BUDGET_NOTICE = "budget.notice:"
+TRUNCATION_MARK = " [message truncated]"
 
 
 class ApprovalError(RuntimeError):
@@ -109,6 +117,8 @@ class Engine:
         self.llm = llm or LLMSettings()
         self.data_dir = data_dir
         self.history_limit = history_limit
+        self._thread_locks: dict[str, asyncio.Lock] = {}
+        self._thread_waiters: dict[str, int] = {}
 
         self.tools: dict[str, AnyTool] = {t.name: t for t in BUILTIN_TOOLS}
         self.workflows: dict[str, Workflow] = {}
@@ -211,10 +221,41 @@ class Engine:
             results = await self._handle_domain_event(event)
             return results[0] if results else EngineResult(event_id=event.id)
 
-        result = EngineResult(event_id=event.id)
         if event.contact is None or event.thread_id is None:
             log.warning("message event %s has no contact; ignored", event.id)
-            return result
+            return EngineResult(event_id=event.id)
+        # One run at a time per thread: concurrent webhooks for the same conversation would
+        # otherwise read the same history and race on the same bookings.
+        async with self._serialized(event.thread_id):
+            return await self._handle_message(event)
+
+    @asynccontextmanager
+    async def _serialized(self, key: str) -> AsyncIterator[None]:
+        lock = self._thread_locks.setdefault(key, asyncio.Lock())
+        self._thread_waiters[key] = self._thread_waiters.get(key, 0) + 1
+        try:
+            async with lock:
+                yield
+        finally:
+            self._thread_waiters[key] -= 1
+            if not self._thread_waiters[key]:
+                del self._thread_waiters[key]
+                self._thread_locks.pop(key, None)
+
+    async def _handle_message(self, event: Event) -> EngineResult:
+        result = EngineResult(event_id=event.id)
+        limit = self.compliance.max_inbound_chars
+        if len(event.text) > limit:
+            self.db.audit.record(
+                "system",
+                "inbound.truncated",
+                subject=f"event:{event.id}",
+                chars=len(event.text),
+                limit=limit,
+            )
+            event = event.model_copy(update={"text": event.text[:limit] + TRUNCATION_MARK})
+        assert event.contact is not None
+        assert event.thread_id is not None
         contact = self.db.contacts.upsert(event.contact)
         self.db.threads.touch(event.thread_id, contact.id, event.channel)
         self.db.messages.add(event.thread_id, contact.id, "in", event.channel, event.text)
@@ -249,6 +290,9 @@ class Engine:
             )
             return result
 
+        if self._over_budget(contact.id):
+            return await self._throttle(event, contact.id, result)
+
         route = await self.router.route(event, now=self.clock.now())
         if route is None:
             self.db.audit.record("system", "event.unrouted", subject=f"event:{event.id}")
@@ -256,6 +300,46 @@ class Engine:
         self.db.threads.set_last_workflow(event.thread_id, route.workflow.name)
         result.route_reason = route.reason
         return await self.run_workflow(route.workflow, event, result=result)
+
+    def _over_budget(self, contact_id: int) -> bool:
+        since = self.clock.now() - timedelta(hours=1)
+        runs = self.db.runs.count_for_contact_since(contact_id, since)
+        return runs >= self.compliance.max_inbound_runs_per_contact_per_hour
+
+    async def _throttle(self, event: Event, contact_id: int, result: EngineResult) -> EngineResult:
+        """Over the per-contact run budget: no model run. Once per hour the customer gets a
+        holding reply and the owner an alert; further messages are only stored."""
+        assert event.contact is not None
+        result.route_reason = "budget_exceeded"
+        kv = self.db.kv(_STATE_NAMESPACE)
+        now = self.clock.now()
+        last = kv.get(f"{_BUDGET_NOTICE}{contact_id}")
+        if last is not None and now - datetime.fromisoformat(last) < timedelta(hours=1):
+            return result
+        kv.set(f"{_BUDGET_NOTICE}{contact_id}", now.isoformat())
+        self.db.audit.record(
+            "system",
+            "inbound.budget_exceeded",
+            subject=f"contact:{contact_id}",
+            channel=event.channel,
+            limit=self.compliance.max_inbound_runs_per_contact_per_hour,
+        )
+        result.reply = HOLDING_REPLY
+        result.sends.append(
+            await self.outbound.send(
+                event.contact,
+                HOLDING_REPLY,
+                channel=event.channel,
+                proactive=False,
+                thread_id=event.thread_id,
+            )
+        )
+        await self.outbound.notify_owner(
+            f"{event.contact.display} sent more than "
+            f"{self.compliance.max_inbound_runs_per_contact_per_hour} messages in an hour; "
+            "automatic replies to them are paused for now. Please check the conversation."
+        )
+        return result
 
     async def _handle_domain_event(self, event: Event) -> list[EngineResult]:
         matches = self.router.for_event_type(event.type)

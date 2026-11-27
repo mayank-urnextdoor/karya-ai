@@ -110,6 +110,12 @@ class ComplianceSettings(BaseModel):
     opt_in_keywords: list[str] = Field(default_factory=lambda: ["start", "subscribe", "shuru karo"])
     quiet_hours: QuietHours = Field(default_factory=QuietHours)
     max_outbound_per_contact_per_hour: int = 10
+    max_inbound_chars: int = Field(default=4000, ge=100)
+    """Longer inbound messages are cut to this length before they are stored or shown
+    to the model."""
+    max_inbound_runs_per_contact_per_hour: int = Field(default=20, ge=1)
+    """Above this many runs for one contact in an hour, further messages get one holding
+    reply and an owner alert instead of a model run."""
     reactive_window_minutes: int = Field(default=60, ge=0)
     """A delayed reply (``proactive="auto"``: approvals, resumed runs, dashboard replies)
     counts as reactive only if the contact wrote within this many minutes."""

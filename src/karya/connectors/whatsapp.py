@@ -108,6 +108,9 @@ class WhatsAppSettings(BaseModel):
     backoff_base: float = 0.5
     backoff_max: float = 30.0
     timeout: float = 15.0
+    max_concurrent_events: int = Field(default=8, ge=1)
+    """Webhook events handled at once; the rest wait their turn (bounds model spend and
+    memory under a burst)."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None, **options: Any) -> WhatsAppSettings:
@@ -321,6 +324,7 @@ class WhatsAppCloudConnector:
         self._dedupe_capacity = dedupe_capacity
         self._inbound_at: dict[str, datetime] = {}
         self._tasks: set[asyncio.Task[Any]] = set()
+        self._slots = asyncio.Semaphore(settings.max_concurrent_events)
         self._kv = db.kv("connector.whatsapp") if db is not None else None
 
     # lifecycle -----------------------------------------------------------------
@@ -402,12 +406,16 @@ class WhatsAppCloudConnector:
                 received_at=message.timestamp,
             )
             if background:
-                task = asyncio.create_task(self._dispatch(event))
+                task = asyncio.create_task(self._dispatch_bounded(event))
                 self._tasks.add(task)
                 task.add_done_callback(self._tasks.discard)
             else:
                 await self._dispatch(event)
         return accepted
+
+    async def _dispatch_bounded(self, event: Event) -> None:
+        async with self._slots:
+            await self._dispatch(event)
 
     async def _dispatch(self, event: Event) -> None:
         if self._sink is None:

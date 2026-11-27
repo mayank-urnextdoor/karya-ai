@@ -99,6 +99,11 @@ a tunnel such as `cloudflared` while testing).
 - The response is sent before the engine finishes (events are dispatched as tasks), so
   slow LLM runs do not make Meta retry. Retried deliveries are de-duplicated by message ID,
   persisted in the database so a restart does not reprocess them.
+- At most `max_concurrent_events` (default 8, set it under `connectors.whatsapp`) events
+  are processed at once; the rest wait their turn. The engine also handles one message at
+  a time per conversation, and applies the per-contact limits in `compliance`
+  (`max_inbound_chars`, `max_inbound_runs_per_contact_per_hour`; ARCHITECTURE.md
+  section 14).
 
 Inbound handling:
 

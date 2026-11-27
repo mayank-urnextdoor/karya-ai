@@ -368,6 +368,13 @@ class RunRepo(_Repo):
         assert run_id is not None
         return run_id
 
+    def count_for_contact_since(self, contact_id: int, since: datetime) -> int:
+        row = self._db.query_one(
+            "SELECT COUNT(*) AS n FROM runs WHERE contact_id = ? AND started_at >= ?",
+            (contact_id, _ts(since)),
+        )
+        return int(row["n"]) if row else 0
+
     def add_step(self, run_id: int, kind: str, name: str | None, payload: dict[str, Any]) -> None:
         with self._db.tx() as cur:
             cur.execute(

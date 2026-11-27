@@ -5,14 +5,18 @@ Connector-specific regressions live next to the connector tests.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
+from typing import Any
 
-from conftest import EngineFactory, make_pack, message, sent_texts
+from conftest import CUSTOMER, EngineFactory, make_pack, message, sent_texts
 from karya.clock import FakeClock
 from karya.connectors.base import ConnectorRegistry
-from karya.engine import Engine
+from karya.engine import HOLDING_REPLY, Engine
 from karya.events import Contact, Event
 from karya.llm.scripted import ScriptedProvider
+from karya.profile import BusinessProfile, ComplianceSettings, LLMSettings
+from karya.storage import Database
 
 VICTIM = Contact(email="priya@example.com", name="Priya")
 ATTACKER = Contact(email="mallory@evil.example", name="Mallory")
@@ -227,3 +231,87 @@ async def test_resumed_unverified_run_stays_restricted(
     await engine.approve(first)
     assert engine.db.kv("testpack").get("note") == "first"
     assert len(engine.pending_approvals()) == 1  # the follow-up write waits for the owner
+
+
+# ------------------------------------------------------------ M5 unbounded inbound cost
+async def test_long_inbound_text_is_truncated_before_storage_and_prompt(
+    make_engine: EngineFactory, provider: ScriptedProvider, clock: FakeClock
+) -> None:
+    engine = make_engine(compliance=ComplianceSettings(max_inbound_chars=500))
+    provider.queue({"text": "ok"})
+    await engine.handle_event(message("help " + "A" * 50_000, clock))
+    stored = engine.db.messages.history(f"whatsapp:{CUSTOMER.key}")[0].text
+    assert len(stored) <= 500 + 40 and stored.endswith("[message truncated]")
+    assert "A" * 600 not in _all_text(provider)
+    assert engine.db.audit.list_all(action_prefix="inbound.truncated")
+
+
+async def test_per_contact_run_budget_stops_model_runs(
+    make_engine: EngineFactory,
+    provider: ScriptedProvider,
+    clock: FakeClock,
+    registry: ConnectorRegistry,
+) -> None:
+    engine = make_engine(compliance=ComplianceSettings(max_inbound_runs_per_contact_per_hour=3))
+    for i in range(3):
+        provider.queue({"text": f"answer {i}"})
+        await engine.handle_event(message(f"help {i}", clock))
+    calls = len(provider.requests)
+    results = [await engine.handle_event(message(f"help again {i}", clock)) for i in range(5)]
+    assert len(provider.requests) == calls  # no model call once over budget
+    assert {r.route_reason for r in results} == {"budget_exceeded"}
+    to_customer = [t for t in sent_texts(registry) if t == HOLDING_REPLY]
+    assert to_customer == [HOLDING_REPLY]  # one holding reply, not five
+    owner_alerts = [t for t in sent_texts(registry) if "automatic replies" in t]
+    assert len(owner_alerts) == 1
+    assert len(engine.db.audit.list_all(action_prefix="inbound.budget_exceeded")) == 1
+    # another customer is unaffected
+    provider.queue({"text": "hi"})
+    other = Contact(phone="+919000000222", name="Asha")
+    assert (await engine.handle_event(message("help", clock, contact=other))).run_id
+
+    clock.advance(timedelta(minutes=61))  # the window rolls over
+    provider.queue({"text": "back"})
+    assert (await engine.handle_event(message("help", clock))).route_reason != "budget_exceeded"
+
+
+class _SlowProvider(ScriptedProvider):
+    def __init__(self) -> None:
+        super().__init__()
+        self.active = 0
+        self.peak = 0
+
+    async def complete(self, request: Any) -> Any:
+        self.active += 1
+        self.peak = max(self.peak, self.active)
+        try:
+            await asyncio.sleep(0.01)
+            return await super().complete(request)
+        finally:
+            self.active -= 1
+
+
+async def test_runs_on_one_thread_are_serialised(
+    profile: BusinessProfile, db: Database, registry: ConnectorRegistry, clock: FakeClock
+) -> None:
+    slow = _SlowProvider()
+    engine = Engine(
+        profile=profile,
+        packs=[make_pack()],
+        db=db,
+        provider=slow,
+        connectors=registry,
+        clock=clock,
+        llm=LLMSettings(model="scripted"),
+    )
+    slow.queue(*[{"text": f"r{i}"} for i in range(6)])
+    await asyncio.gather(*(engine.handle_event(message(f"help {i}", clock)) for i in range(3)))
+    assert slow.peak == 1
+    assert engine._thread_locks == {}  # no lock left behind per thread
+    other = Contact(phone="+919000000222")
+    slow.peak = 0
+    await asyncio.gather(
+        engine.handle_event(message("help", clock)),
+        engine.handle_event(message("help", clock, contact=other)),
+    )
+    assert slow.peak == 2  # different threads still run in parallel

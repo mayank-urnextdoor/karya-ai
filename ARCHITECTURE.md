@@ -58,7 +58,7 @@ via `Engine.handle_event` or `POST /events`.
 | --- | --- | --- |
 | `pack` / `packs` | `str \| list[str]` | packs to load; order does not matter (see section 6) |
 | `business` | `BusinessProfile` | see below |
-| `compliance` | `ComplianceSettings` | opt-out/opt-in keywords, `quiet_hours {start, end}`, `max_outbound_per_contact_per_hour` |
+| `compliance` | `ComplianceSettings` | opt-out/opt-in keywords, `quiet_hours {start, end}`, `max_outbound_per_contact_per_hour`, `reactive_window_minutes` (60), `max_inbound_chars` (4000), `max_inbound_runs_per_contact_per_hour` (20) |
 | `llm` | `LLMSettings` | `provider: anthropic\|scripted`, `model` (default `claude-sonnet-5-5`), `max_tokens`, `max_steps`, `effort`, `server_side_fallback` |
 | `storage` | `StorageSettings` | `path` (relative to the yaml) |
 | `connectors` | `ConnectorsConfig` | `whatsapp: fake\|cloud_api`, `email: fake\|imap_smtp`, `sheets: memory\|google`, `calendar: memory\|google`; see below |
@@ -530,6 +530,14 @@ packs and connectors get them without extra code.
   then requires the owner's approval for every `write`, `send` and `money` call in that run
   (generic, no pack code). Set `connectors.email.trusted_authserv_ids` to your provider's
   authserv-id; see docs/connectors/email.md.
+- **Bounded inbound cost.** Inbound text longer than `compliance.max_inbound_chars`
+  (4000) is cut (with a `[message truncated]` marker, audited `inbound.truncated`) before it
+  is stored or shown to the model. Past `compliance.max_inbound_runs_per_contact_per_hour`
+  (20) runs for one contact, further messages are stored but start no model run; once an
+  hour the contact gets a holding reply and the owner an alert (audited
+  `inbound.budget_exceeded`). The engine runs one message at a time per thread (a
+  per-thread `asyncio.Lock`), and the WhatsApp webhook handles at most
+  `max_concurrent_events` (8) events at once.
 - **Inbox robustness.** The email connector parses each header defensively and flags mail
   it still cannot process with `$KaryaFailed` (audited as `email.unprocessable`), so bad
   mail can never block the mail behind it.
