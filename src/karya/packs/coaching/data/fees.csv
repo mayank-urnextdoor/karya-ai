@@ -1,0 +1,6 @@
+fee_id,student_id,installment,amount_inr,due_date,status
+F001,S001,2nd instalment,48000,2026-12-10,due
+F002,S002,2nd instalment,45000,2026-12-10,due
+F003,S003,2nd instalment,48000,2026-12-10,due
+F004,S004,2nd instalment,48000,2026-12-10,due
+F005,S001,1st instalment,49000,2026-07-10,paid

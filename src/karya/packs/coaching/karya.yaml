@@ -1,0 +1,91 @@
+# karya.yaml - sample profile for the `coaching` pack.
+# Everything here is example data for a fictional institute. Replace it with your
+# institute's real details before use.
+pack: coaching
+
+business:
+  name: Disha Classes (Sample)
+  type: coaching institute
+  description: >-
+    JEE and NEET coaching for Class 11-12 students, with weekday and weekend batches.
+    (Sample data.)
+  timezone: Asia/Kolkata
+  languages: [en, hi, hinglish]
+  address: "2nd Floor, Example Plaza, Civil Lines, Jaipur, Rajasthan"
+  phone: "+91 90000 00400"
+  hours:
+    mon: ["09:00-20:00"]
+    tue: ["09:00-20:00"]
+    wed: ["09:00-20:00"]
+    thu: ["09:00-20:00"]
+    fri: ["09:00-20:00"]
+    sat: ["09:00-18:00"]
+    sun: ["09:00-13:00"]
+  services:
+    courses:
+      - name: JEE Main + Advanced (2-year)
+        code: JEE2Y
+        for: "Students entering Class 11 (PCM)"
+        duration: "2 years"
+        fee_inr: 145000
+        installments: 3
+        batches:
+          - {id: JEE-26-A, days: "Mon-Fri", timings: "16:00-19:00"}
+          - {id: JEE-26-W, days: "Sat-Sun", timings: "09:00-13:00"}
+      - name: NEET (2-year)
+        code: NEET2Y
+        for: "Students entering Class 11 (PCB)"
+        duration: "2 years"
+        fee_inr: 135000
+        installments: 3
+        batches:
+          - {id: NEET-26-B, days: "Mon-Fri", timings: "15:30-18:30"}
+      - name: JEE Main Crash Course
+        code: JEECC
+        for: "Class 12 students and droppers"
+        duration: "10 weeks"
+        fee_inr: 28000
+        installments: 1
+        batches:
+          - {id: JEE-CC-1, days: "Mon-Sat", timings: "07:00-10:00"}
+    demo_class: "Free demo class every Saturday at 11:00; no registration fee."
+    teachers:
+      physics: {name: "Arjun Nair", phone: "+919000000421"}
+      chemistry: {name: "Farah Khan", phone: "+919000000422"}
+      maths: {name: "Vikram Sethi", phone: "+919000000423"}
+      biology: {name: "Lata Iyer", phone: "+919000000424"}
+    reminder_channel: whatsapp
+    # Days before (+) or after (-) a due date on which the fee reminder step is reached.
+    fee_reminder_offsets_days: [3, 0, -5]
+  policies:
+    results: >-
+      We do not guarantee ranks, marks or selection. Results depend on each student's
+      effort; we never publish "100% selection" style claims.
+    min_enrolment_age: 16
+    minors: >-
+      For students under 18 we speak to the parent or guardian and need their consent
+      before storing the student's details.
+    fee_payment: "UPI, bank transfer or card at the office. Receipts are given for every payment."
+    refunds: "Refunds follow the written fee policy shared at admission; the office handles them."
+    discounts: "Scholarships and discounts are decided only by the director."
+    wellbeing: "Counsellor available on Saturdays. Tele-MANAS helpline: 14416."
+  owner:
+    name: Neha Agarwal (Director)
+    phone: "+919000000400"
+  owner_channel: whatsapp
+
+compliance:
+  quiet_hours: {start: "21:00", end: "09:00"}
+  max_outbound_per_contact_per_hour: 10
+
+llm:
+  provider: anthropic
+  model: claude-sonnet-5-5
+  effort: medium
+  max_steps: 8
+
+storage:
+  path: karya.db
+
+# Fee reminders and announcement broadcasts wait for the director's approval by default.
+# Approval cannot be switched off for anything this pack sends about money.
