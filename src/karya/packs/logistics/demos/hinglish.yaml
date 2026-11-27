@@ -1,0 +1,55 @@
+title: "Courier demo (Hinglish): tracking, late failed delivery, quiet hours, dispute"
+description: >
+  A receiver tracks his parcel in Hinglish. The rider's failed attempt is reported at
+  21:15, so the Hinglish redelivery request waits for quiet hours to end and goes out
+  at 08:00 together with the riders' route digests. He reschedules, disputes the
+  attempt (escalated, never argued with), and the delivered parcel triggers a
+  proof-of-delivery request to the rider in Hindi.
+start: "2026-12-07T11:00:00+05:30"
+channel: whatsapp
+customer: {name: Aman, phone: "+919000000502"}
+steps:
+  - say: "Bhaiya mera parcel SL10005 kahan hai? Aaj aayega kya?"
+    model:
+      - tool_calls:
+          - name: track_shipment
+            input: {awb: SL10005}
+      - text: >-
+          Namaste Aman ji! Aapka parcel SL10005 (Surat se) aaj out for delivery hai, shaam
+          5 se 8 baje ke slot mein aayega.
+
+  - at: "2026-12-07T21:15:00+05:30"
+    emit: {type: delivery.failed, raw: {awb: SL10005, reason: "Customer not at home"}}
+
+  - at: "2026-12-08T08:00:00+05:30"
+
+  - at: "2026-12-08T09:10:00+05:30"
+    say: "Kal shaam 5 se 8 wale slot mein dobara deliver kar do"
+    model:
+      - tool_calls:
+          - name: delivery_slots
+            input: {day: "2026-12-09"}
+      - tool_calls:
+          - name: reschedule_delivery
+            input: {awb: SL10005, day: "2026-12-09", slot: "17:00-20:00"}
+      - text: >-
+          Ho gaya ji! SL10005 ab Wednesday 9 Dec ko shaam 5 se 8 baje ke beech deliver
+          hoga.
+
+  - say: "Lekin rider aaya hi nahi tha, main poori shaam ghar pe tha!"
+    model:
+      - tool_calls:
+          - name: escalate_to_owner
+            input:
+              category: complaint
+              summary: "Aman Verma says the rider never came for SL10005 on Mon 7 Dec evening; he was at home."
+              draft_reply: "Aman ji, asuvidha ke liye maafi. Humari team is attempt ko check karke aapko yahin batayegi."
+      - text: >-
+          Maafi chahte hain Aman ji. Maine ye baat humari operations team ko bata di hai,
+          woh check karke aapko yahin reply karenge.
+
+  - at: "2026-12-08T09:30:00+05:30"
+    approve: latest
+
+  - at: "2026-12-09T18:30:00+05:30"
+    emit: {type: shipment.delivered, raw: {awb: SL10005}}
