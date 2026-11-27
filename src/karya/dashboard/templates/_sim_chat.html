@@ -1,0 +1,31 @@
+<div class="sim-window">
+  <p class="sim-who">You are chatting as <strong>{{ sim_name }}</strong> ({{ sim_phone }})</p>
+  {% if messages %}
+  <ol class="chat" aria-label="Test conversation">
+    {% for m in messages %}
+    {% set side = "out" if m.direction == "in" else "in" %}
+    <li class="msg msg-{{ side }}">
+      <p class="bubble bubble-{{ side }}">{{ m.text }}</p>
+      <p class="msg-meta">{{ "You, as the customer" if m.direction == "in" else "Assistant" }}, {{ m.created_at|when("%H:%M") }}</p>
+    </li>
+    {% endfor %}
+  </ol>
+  {% else %}
+  <p class="empty-chat">Say hello, ask about timings, or try booking an appointment.</p>
+  {% endif %}
+  {% if outcome %}
+  <p class="sim-outcome" role="status">
+    {% if outcome.consent %}Handled as an opt-{{ "out" if outcome.consent == "opt_out" else "in" }} request.
+    {% elif outcome.workflow %}Handled by <strong>{{ outcome.workflow }}</strong>{% if outcome.status and outcome.status != "completed" %} (ended as {{ outcome.status|humanize|lower }}){% endif %}.{% if outcome.status == "failed" %} See <a href="{{ prefix }}/runs">Activity</a> for details.{% endif %}{% if outcome.approvals %} {{ outcome.approvals }} action{{ "" if outcome.approvals == 1 else "s" }} now <a href="{{ prefix }}/">waiting for your approval</a>.{% endif %}
+    {% else %}No workflow picked this message up.{% endif %}
+  </p>
+  {% endif %}
+  <form method="post" action="{{ prefix }}/simulator" class="sim-form"
+        hx-post="{{ prefix }}/simulator" hx-target="#sim" hx-swap="innerHTML" hx-disabled-elt="find button">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
+    <label for="sim-text" class="sr-only">Message as the customer</label>
+    <input id="sim-text" name="text" maxlength="2000" autocomplete="off" required placeholder="Type a message as the customer">
+    <button type="submit" class="btn btn-primary">Send</button>
+  </form>
+</div>
+{% if oob_count %}{% with oob = true %}{% include "_count.html" %}{% endwith %}{% endif %}

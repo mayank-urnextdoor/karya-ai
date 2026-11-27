@@ -11,6 +11,9 @@ Routes
 ``POST /approvals/{id}/approve``        approve, optionally with edited input (admin)
 ``POST /approvals/{id}/reject``         reject (admin)
 ``GET  /runs``                          recent runs with token/cost accounting (admin)
+``/dashboard/...``                      owner web dashboard (session login with the admin
+                                        token; mounted when the ``dashboard`` extra is
+                                        installed, see ``karya.dashboard``)
 
 Admin routes require ``Authorization: Bearer <KARYA_ADMIN_TOKEN>``. If no token is
 configured they return 503 rather than running unauthenticated.
@@ -20,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -35,6 +39,8 @@ from karya.models import Approval, ApprovalStatus, RunRecord
 from karya.scheduler import Scheduler
 
 __all__ = ["create_app"]
+
+log = logging.getLogger("karya.app")
 
 
 class SimulatorMessage(BaseModel):
@@ -61,6 +67,7 @@ def create_app(
     *,
     scheduler: Scheduler | None = None,
     admin_token: str | None = None,
+    dashboard: bool = True,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -167,5 +174,13 @@ def create_app(
             r.model_copy(update={"transcript": []})
             for r in engine.db.runs.list_all(limit=min(limit, 500))
         ]
+
+    if dashboard:
+        try:
+            from karya.dashboard import mount_dashboard
+        except ImportError:  # the optional `dashboard` extra (Jinja2) is not installed
+            log.info("dashboard disabled: pip install 'karya[dashboard]'")
+        else:
+            mount_dashboard(app, engine, admin_token=admin_token)
 
     return app

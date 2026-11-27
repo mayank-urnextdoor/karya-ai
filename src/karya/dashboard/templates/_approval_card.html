@@ -1,0 +1,77 @@
+<article class="card approval" id="approval-{{ item.id }}" aria-labelledby="approval-{{ item.id }}-title">
+  <div class="card-top">
+    <span class="badge badge-{{ item.risk_tone }}">{{ item.risk_label }}</span>
+    {% if item.category %}<span class="badge badge-outline">{{ item.category }}</span>{% endif %}
+    <span class="card-time"><time datetime="{{ item.approval.created_at.isoformat() }}">{{ item.approval.created_at|ago }}</time></span>
+  </div>
+  <h2 class="card-title" id="approval-{{ item.id }}-title">{{ item.title }}</h2>
+  <p class="card-meta">
+    {{ item.workflow_label }}{% if item.channel %} <span aria-hidden="true">·</span> {{ item.channel|channel }}{% endif %}
+    {% if item.thread_id %} <span aria-hidden="true">·</span> <a href="{{ prefix }}/conversations/{{ item.thread_id|path }}">Open conversation</a>{% endif %}
+  </p>
+  {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
+
+  {% if item.customer_said %}
+  <div class="said">
+    <p class="label">Customer wrote</p>
+    <blockquote>{{ item.customer_said }}</blockquote>
+  </div>
+  {% endif %}
+
+  {% for label, value in item.details %}
+  <div class="detail"><p class="label">{{ label }}</p><p>{{ value }}</p></div>
+  {% endfor %}
+
+  {% if item.message is not none %}
+  <div class="proposed">
+    <p class="label">{% if item.recipient %}Message to {{ item.recipient }}{% else %}Message{% endif %}</p>
+    <p class="bubble bubble-out">{{ item.message }}</p>
+  </div>
+  {% endif %}
+
+  <div class="actions">
+    <form method="post" action="{{ prefix }}/approvals/{{ item.id }}/approve"
+          hx-post="{{ prefix }}/approvals/{{ item.id }}/approve" hx-target="#approval-{{ item.id }}" hx-swap="outerHTML" hx-disabled-elt="find button">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
+      <button type="submit" class="btn btn-primary">{{ 'Approve and send' if item.approval.risk == 'send' else 'Approve' }}</button>
+    </form>
+    <details class="disclosure">
+      <summary class="btn btn-secondary">Edit</summary>
+      <form method="post" action="{{ prefix }}/approvals/{{ item.id }}/edit" class="stack panel"
+            hx-post="{{ prefix }}/approvals/{{ item.id }}/edit" hx-target="#approval-{{ item.id }}" hx-swap="outerHTML" hx-disabled-elt="find button">
+        <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
+        {% if item.message_key %}
+        <div class="field">
+          <label for="msg-{{ item.id }}">Message the customer will receive</label>
+          <textarea id="msg-{{ item.id }}" name="message" rows="5" maxlength="2000" required>{{ item.message }}</textarea>
+        </div>
+        {% endif %}
+        <details class="advanced"{% if not item.message_key %} open{% endif %}>
+          <summary>Advanced: all fields</summary>
+          <div class="field">
+            <label for="json-{{ item.id }}">Fields as JSON</label>
+            <textarea id="json-{{ item.id }}" name="json_input" rows="8" class="mono" spellcheck="false" aria-describedby="json-help-{{ item.id }}">{{ item.json_input }}</textarea>
+            <p class="help" id="json-help-{{ item.id }}">Only change this if you know what the fields mean. They are checked before anything runs.</p>
+          </div>
+        </details>
+        <div class="field">
+          <label for="enote-{{ item.id }}">Note for the log (optional)</label>
+          <input id="enote-{{ item.id }}" name="note" maxlength="500">
+        </div>
+        <button type="submit" class="btn btn-primary">Save and approve</button>
+      </form>
+    </details>
+    <details class="disclosure">
+      <summary class="btn btn-quiet">Reject</summary>
+      <form method="post" action="{{ prefix }}/approvals/{{ item.id }}/reject" class="stack panel"
+            hx-post="{{ prefix }}/approvals/{{ item.id }}/reject" hx-target="#approval-{{ item.id }}" hx-swap="outerHTML" hx-disabled-elt="find button">
+        <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
+        <div class="field">
+          <label for="rnote-{{ item.id }}">Why? (optional, kept in the log)</label>
+          <input id="rnote-{{ item.id }}" name="note" maxlength="500">
+        </div>
+        <button type="submit" class="btn btn-danger">Reject, do not send</button>
+      </form>
+    </details>
+  </div>
+</article>

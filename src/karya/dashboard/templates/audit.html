@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}Audit log{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Activity</h1>
+  <p class="muted">A permanent record of decisions, messages, opt-outs and sign-ins. Message text is not stored here.</p>
+</div>
+{% include "_activity_tabs.html" %}
+<form method="get" action="{{ prefix }}/audit" class="filters">
+  <div class="field">
+    <label for="f-action">Show</label>
+    <select id="f-action" name="action">
+      {% for value, label in filters.items() %}<option value="{{ value }}"{% if value == action %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+  </div>
+  <div class="field">
+    <label for="f-actor">By</label>
+    <select id="f-actor" name="actor">
+      <option value="">Anyone</option>
+      {% for a in actors %}<option value="{{ a }}"{% if a == actor %} selected{% endif %}>{{ a }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="submit" class="btn btn-secondary">Filter</button>
+</form>
+{% if entries %}
+<div class="table-wrap">
+<table class="table">
+  <caption class="sr-only">Audit events, newest first</caption>
+  <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Subject</th><th scope="col">Details</th></tr></thead>
+  <tbody>
+  {% for e in entries %}
+  <tr>
+    <td data-label="When" class="nowrap">{{ e.ts|when }}</td>
+    <td data-label="Who">{{ e.actor }}</td>
+    <td data-label="What"><code>{{ e.action }}</code></td>
+    <td data-label="Subject">{{ e.subject or "-" }}</td>
+    <td data-label="Details" class="details-cell"><span>{% for k, v in e.details.items() if v is not none %}<span class="kv">{{ k }}={{ v }}</span> {% else %}-{% endfor %}</span></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="empty"><p class="empty-title">No events match.</p><p>Choose "Everything" and "Anyone" to see all events.</p></div>
+{% endif %}
+{% endblock %}

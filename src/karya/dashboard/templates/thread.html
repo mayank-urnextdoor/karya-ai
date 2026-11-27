@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ contact.name if contact and contact.name else 'Conversation' }}{% endblock %}
+{% block content %}
+<p class="back"><a href="{{ prefix }}/conversations">All conversations</a></p>
+<div class="page-head">
+  <h1>{{ (contact.name or contact.phone or contact.email) if contact else 'Conversation' }}</h1>
+  <p class="muted">
+    {{ channel|channel }}{% if contact and (contact.phone or contact.email) and contact.name %} <span aria-hidden="true">·</span> {{ contact.phone or contact.email }}{% endif %}
+  </p>
+</div>
+<div id="thread-body">
+{% include "_thread_body.html" %}
+</div>
+{% endblock %}

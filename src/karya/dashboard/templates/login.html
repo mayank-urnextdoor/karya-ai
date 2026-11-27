@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block main_class %}auth{% endblock %}
+{% block content %}
+<section class="auth-card">
+  <p class="eyebrow">{{ business }}</p>
+  <h1>Sign in to your dashboard</h1>
+  <p class="muted">Use the access token you set as <code>KARYA_ADMIN_TOKEN</code> when starting karya.</p>
+  {% if error %}<p class="notice notice-error" role="alert">{{ error }}</p>{% endif %}
+  <form method="post" action="{{ prefix }}/login" class="stack">
+    <input type="hidden" name="{{ csrf_field }}" value="{{ login_csrf }}">
+    <div class="field">
+      <label for="token">Access token</label>
+      <input id="token" name="token" type="password" autocomplete="current-password" required autofocus
+             {% if error %}aria-invalid="true" aria-describedby="token-help"{% endif %}>
+      <p id="token-help" class="help">Ask whoever set up karya if you do not have it.</p>
+    </div>
+    <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+  </form>
+</section>
+{% endblock %}

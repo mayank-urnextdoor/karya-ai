@@ -1,0 +1,4 @@
+<nav class="tabs" aria-label="Activity">
+  <a href="{{ prefix }}/runs" {% if request_path.endswith('/runs') %}aria-current="page"{% endif %}>Runs</a>
+  <a href="{{ prefix }}/audit" {% if request_path.endswith('/audit') %}aria-current="page"{% endif %}>Audit log</a>
+</nav>

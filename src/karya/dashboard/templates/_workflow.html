@@ -1,0 +1,25 @@
+{% set wid = "wf-" ~ wf.workflow.name|replace(".", "-") %}
+<article class="card workflow{% if not wf.enabled %} is-off{% endif %}" id="{{ wid }}">
+  <div class="wf-head">
+    <div>
+      <h3 class="card-title">{{ wf.label }}</h3>
+      <p class="card-meta">{{ wf.workflow.description }}</p>
+    </div>
+    <form method="post" action="{{ prefix }}/workflows/{{ wf.workflow.name }}/toggle"
+          hx-post="{{ prefix }}/workflows/{{ wf.workflow.name }}/toggle" hx-target="#{{ wid }}" hx-swap="outerHTML">
+      <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
+      <input type="hidden" name="enabled" value="{{ '0' if wf.enabled else '1' }}">
+      <button type="submit" class="switch" role="switch" aria-checked="{{ 'true' if wf.enabled else 'false' }}"
+              aria-label="{{ wf.label }}: {{ 'on, press to switch off' if wf.enabled else 'off, press to switch on' }}">
+        <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+        <span class="switch-text" aria-hidden="true">{{ "On" if wf.enabled else "Off" }}</span>
+      </button>
+    </form>
+  </div>
+  <dl class="facts">
+    <div><dt>Runs when</dt><dd>{{ wf.trigger }}{% if wf.next_run and wf.enabled %}<br><span class="muted">Next: {{ wf.next_run.strftime("%a %d %b, %H:%M") }}</span>{% endif %}{% if wf.trigger_detail %}<br><span class="muted">{{ wf.trigger_detail }}</span>{% endif %}</dd></div>
+    <div><dt>Type</dt><dd>{{ wf.kind }}</dd></div>
+    <div><dt>Asks you first</dt><dd>{{ wf.asks_first|join(", ") if wf.asks_first else "Nothing" }}</dd></div>
+    <div><dt>Does on its own</dt><dd>{{ wf.runs_alone|join(", ") if wf.runs_alone else "Nothing" }}</dd></div>
+  </dl>
+</article>

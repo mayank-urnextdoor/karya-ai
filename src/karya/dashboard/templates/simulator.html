@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Try the bot{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Try the bot</h1>
+  <p class="muted">Chat as a customer to see what your assistant would reply. Nothing here reaches real customers, but approvals it asks for still show up on your Approvals page.</p>
+</div>
+{% if available %}
+<div class="sim" id="sim">
+{% include "_sim_chat.html" %}
+</div>
+{% else %}
+<p class="notice notice-warn">The test chat connector is not running in this setup.</p>
+{% endif %}
+{% endblock %}

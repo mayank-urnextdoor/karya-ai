@@ -247,7 +247,7 @@ def run(
     port: Annotated[int, typer.Option()] = 8000,
     verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
 ) -> None:
-    """Serve webhooks + owner API and run the scheduler."""
+    """Serve webhooks, the owner API and dashboard, and run the scheduler."""
     import uvicorn
 
     from karya.app import create_app
@@ -262,8 +262,14 @@ def run(
         raise typer.Exit(2) from exc
     token = os.environ.get("KARYA_ADMIN_TOKEN")
     if not token:
-        console.print("[yellow]KARYA_ADMIN_TOKEN not set: admin routes are disabled.[/yellow]")
+        console.print(
+            "[yellow]KARYA_ADMIN_TOKEN not set: admin routes and the dashboard are "
+            "disabled.[/yellow]"
+        )
     application = create_app(engine, scheduler=Scheduler(engine), admin_token=token)
+    dashboard = getattr(application.state, "dashboard_path", None)
+    if dashboard:
+        console.print(f"Owner dashboard: http://{host}:{port}{dashboard}/")
     uvicorn.run(application, host=host, port=port, log_level="info" if verbose else "warning")
 
 

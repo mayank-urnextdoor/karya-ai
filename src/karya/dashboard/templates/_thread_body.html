@@ -1,0 +1,41 @@
+{% if contact and contact.opted_out %}
+<p class="notice notice-warn">This customer has opted out (sent STOP). The assistant and you can no longer message them unless they write START.</p>
+{% endif %}
+{% if thread_pending %}
+<p class="notice notice-info">{{ thread_pending|length }} action{{ '' if thread_pending|length == 1 else 's' }} in this chat {{ 'is' if thread_pending|length == 1 else 'are' }} <a href="{{ prefix }}/#approval-{{ thread_pending[0].id }}">waiting for your approval</a>.</p>
+{% endif %}
+<ol class="chat" aria-label="Messages">
+  {% for item in timeline %}
+  {% if item.kind == 'message' %}
+  {% set m = item.message %}
+  <li class="msg msg-{{ m.direction }}">
+    <p class="bubble bubble-{{ m.direction }}">{{ m.text }}</p>
+    <p class="msg-meta">
+      {{ sender_label(m, manual_ids) }}, <time datetime="{{ m.created_at.isoformat() }}">{{ m.created_at|when }}</time>{% if m.status != 'sent' %}, <strong>{{ m.status }}</strong>{% endif %}
+    </p>
+  </li>
+  {% elif item.steps %}
+  <li class="steps-item">
+    <details class="steps-box">
+      <summary>Assistant steps for this reply ({{ item.steps|length }})<span class="muted"> - {{ item.run.workflow|humanize }}, run #{{ item.run.id }}</span></summary>
+      <ul class="step-list">
+        {% for s in item.steps %}
+        <li><span>{{ step_text(s) }}</span>{% if step_args(s) %}<code class="args">{{ step_args(s)|truncate(220) }}</code>{% endif %}</li>
+        {% endfor %}
+      </ul>
+    </details>
+  </li>
+  {% endif %}
+  {% endfor %}
+</ol>
+{% if notice %}<p class="notice notice-{{ notice[0] }}" role="status">{{ notice[1] }}</p>{% endif %}
+<form method="post" action="{{ prefix }}/reply/{{ thread_id|path }}" class="composer"
+      hx-post="{{ prefix }}/reply/{{ thread_id|path }}" hx-target="#thread-body" hx-swap="innerHTML" hx-disabled-elt="find button">
+  <input type="hidden" name="{{ csrf_field }}" value="{{ csrf }}">
+  <div class="field">
+    <label for="reply-text">Reply yourself</label>
+    <textarea id="reply-text" name="text" rows="3" maxlength="2000" aria-describedby="reply-help"{% if contact and contact.opted_out %} disabled{% endif %}></textarea>
+    <p class="help" id="reply-help">Goes out on {{ channel|channel }} through the same safety checks as the assistant: opt-outs, quiet hours and rate limits.</p>
+  </div>
+  <button type="submit" class="btn btn-primary"{% if contact and contact.opted_out %} disabled{% endif %}>Send reply</button>
+</form>

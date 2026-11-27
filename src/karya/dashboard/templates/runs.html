@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Runs{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Activity</h1>
+  <p class="muted">Each time a workflow runs, it is recorded here with the tokens it used and an estimated AI cost.</p>
+</div>
+{% include "_activity_tabs.html" %}
+{% if runs %}
+<dl class="stats">
+  <div><dt>Runs shown</dt><dd>{{ runs|length }}</dd></div>
+  <div><dt>Tokens</dt><dd>{{ "{:,}".format(total_tokens) }}</dd></div>
+  <div><dt>Estimated cost</dt><dd>{{ total_cost|usd }}</dd></div>
+</dl>
+<div class="table-wrap">
+<table class="table">
+  <caption class="sr-only">Recent runs, newest first</caption>
+  <thead><tr><th scope="col">Run</th><th scope="col">Started</th><th scope="col">Workflow</th><th scope="col">Status</th><th scope="col" class="num">Steps</th><th scope="col" class="num">Tokens in / out</th><th scope="col" class="num">Est. cost</th></tr></thead>
+  <tbody>
+  {% for v in runs %}
+  {% set r = v.run %}
+  <tr>
+    <td data-label="Run">#{{ r.id }}</td>
+    <td data-label="Started" class="nowrap">{{ r.started_at|when }}</td>
+    <td data-label="Workflow"><span>{{ v.workflow_label }}{% if v.contact %}<span class="muted"> for {{ v.contact }}</span>{% endif %}</span></td>
+    <td data-label="Status"><span class="badge badge-{{ status_tone.get(r.status, 'neutral') }}">{{ r.status|humanize }}</span></td>
+    <td data-label="Steps" class="num">
+      {% if v.steps %}
+      <details class="inline-details"><summary>{{ v.steps|length }}</summary>
+        <ul class="step-list">{% for s in v.steps %}<li>{% if s.kind == "llm" %}AI call ({{ s.name }}){% elif s.kind == "reply" %}Reply on {{ s.name|channel }}: {{ s.payload.status }}{% else %}{{ step_text(s) }}{% endif %}</li>{% endfor %}</ul>
+      </details>
+      {% else %}0{% endif %}
+    </td>
+    <td data-label="Tokens in / out" class="num">{{ "{:,}".format(r.input_tokens) }} / {{ "{:,}".format(r.output_tokens) }}</td>
+    <td data-label="Est. cost" class="num">{{ r.cost_usd|usd }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="help">Costs are estimates from list prices, not a bill.</p>
+{% else %}
+<div class="empty"><p class="empty-title">No runs yet.</p><p>Runs appear when customers write in or a scheduled workflow fires.</p></div>
+{% endif %}
+{% endblock %}

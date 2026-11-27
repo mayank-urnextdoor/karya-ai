@@ -1,0 +1,4 @@
+<span id="approval-count" class="count{% if not pending_count %} count-zero{% endif %}"
+      {% if oob %}hx-swap-oob="true"{% endif %}
+      hx-get="{{ prefix }}/approvals/count" hx-trigger="every 30s" hx-swap="outerHTML"
+      aria-label="{{ pending_count }} waiting">{{ pending_count }}</span>

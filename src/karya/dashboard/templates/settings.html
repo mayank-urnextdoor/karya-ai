@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="page-head">
+  <h1>Settings</h1>
+  <p class="muted">Read-only. To change anything, edit <code>karya.yaml</code> and restart karya.</p>
+</div>
+<div class="settings-grid">
+  <section class="card" aria-labelledby="s-biz">
+    <h2 id="s-biz" class="card-title">Business</h2>
+    <dl class="facts">
+      <div><dt>Name</dt><dd>{{ profile.name }}</dd></div>
+      <div><dt>Type</dt><dd>{{ profile.type|humanize }}</dd></div>
+      {% if profile.description %}<div><dt>About</dt><dd>{{ profile.description }}</dd></div>{% endif %}
+      {% if profile.address %}<div><dt>Address</dt><dd>{{ profile.address }}</dd></div>{% endif %}
+      {% if profile.phone %}<div><dt>Phone</dt><dd>{{ profile.phone }}</dd></div>{% endif %}
+      <div><dt>Languages</dt><dd>{{ languages|join(", ") }}</dd></div>
+      <div><dt>Timezone</dt><dd>{{ profile.timezone }}</dd></div>
+      <div><dt>Owner</dt><dd>{{ profile.owner.display }}, notified on {{ profile.owner_channel|channel }}</dd></div>
+    </dl>
+  </section>
+  <section class="card" aria-labelledby="s-hours">
+    <h2 id="s-hours" class="card-title">Opening hours</h2>
+    <dl class="facts hours">
+      {% for day, windows in hours %}<div><dt>{{ day }}</dt><dd>{{ windows|join(", ") if windows else "Closed" }}</dd></div>{% endfor %}
+    </dl>
+  </section>
+  <section class="card" aria-labelledby="s-safety">
+    <h2 id="s-safety" class="card-title">Messaging rules</h2>
+    <dl class="facts">
+      <div><dt>Quiet hours</dt><dd>{{ compliance.quiet_hours.start.strftime("%H:%M") }} to {{ compliance.quiet_hours.end.strftime("%H:%M") }}<br><span class="muted">Reminders and other messages you start are held until quiet hours end.</span></dd></div>
+      <div><dt>Opt-out words</dt><dd>{{ compliance.opt_out_keywords|join(", ") }}</dd></div>
+      <div><dt>Opt-in words</dt><dd>{{ compliance.opt_in_keywords|join(", ") }}</dd></div>
+      <div><dt>Limit</dt><dd>At most {{ compliance.max_outbound_per_contact_per_hour }} messages per customer per hour</dd></div>
+    </dl>
+  </section>
+  <section class="card" aria-labelledby="s-conn">
+    <h2 id="s-conn" class="card-title">Channels and assistant</h2>
+    <dl class="facts">
+      <div><dt>Channels</dt><dd>{% for c in channels %}{{ c.label }}{% if c.offline %} <span class="badge badge-outline">offline test</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</dd></div>
+      {% if stores %}<div><dt>Data</dt><dd>{{ stores|join(", ") }}</dd></div>{% endif %}
+      <div><dt>AI model</dt><dd>{{ llm.model }} <span class="muted">({{ provider }})</span></dd></div>
+      <div><dt>Packs</dt><dd>{% for p in packs %}{{ p.title }}{% if not loop.last %}, {% endif %}{% endfor %}</dd></div>
+    </dl>
+  </section>
+</div>
+{% endblock %}
