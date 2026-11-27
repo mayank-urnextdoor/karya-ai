@@ -87,8 +87,8 @@ TRACKING_INSTRUCTIONS = """\
 
 RESCHEDULE_INSTRUCTIONS = """\
 - Resolve "tomorrow", "kal", "parso" against the current local time in the latest message.
-- Call delivery_slots for the day before offering slots; only offer slots it returned.
-- Then call reschedule_delivery with the AWB, the day and the exact slot string.
+- Call logistics_delivery_slots for the day before offering slots; only offer slots it returned.
+- Then call logistics_reschedule_delivery with the AWB, the day and the exact slot string.
 - Confirm the new day, date and slot in one short message.
 - If the customer says the rider never came or they were at home, do not dispute it:
   escalate_to_owner with category "complaint" and tell them the team will look into it.
@@ -170,7 +170,8 @@ async def handle_delivery_failed(wf: WorkflowContext) -> None:
     ctx = wf.tool_ctx
     awb = str(wf.event.raw.get("awb", ""))
     done = await wf.call_tool(
-        "mark_delivery_failed", {"awb": awb, "reason": str(wf.event.raw.get("reason", ""))}
+        "logistics_mark_delivery_failed",
+        {"awb": awb, "reason": str(wf.event.raw.get("reason", ""))},
     )
     if done.status != "ok" or not isinstance(done.output, dict):
         return None
@@ -266,7 +267,7 @@ async def request_pod(wf: WorkflowContext) -> None:
     """After delivery: ask the assigned rider for the proof-of-delivery photo (once)."""
     ctx = wf.tool_ctx
     awb = str(wf.event.raw.get("awb", ""))
-    done = await wf.call_tool("mark_delivered", {"awb": awb})
+    done = await wf.call_tool("logistics_mark_delivered", {"awb": awb})
     if done.status != "ok" or not isinstance(done.output, dict):
         return None
     info: dict[str, str] = done.output
@@ -300,7 +301,7 @@ async def receive_pod(wf: WorkflowContext) -> str:
     if match is None:
         return pick(POD_REPLIES["no_awb"], lang)
     awb = match.group(1).upper()
-    outcome = await wf.call_tool("record_pod", {"awb": awb})
+    outcome = await wf.call_tool("logistics_record_pod", {"awb": awb})
     if outcome.status == "ok":
         return pick(POD_REPLIES["ok"], lang, name=name, awb=awb)
     code = (outcome.error or "").split(":")[0]
@@ -391,7 +392,11 @@ PACK = Pack(
                 intents=["reschedule"],
                 priority=10,
             ),
-            tools=("delivery_slots", "reschedule_delivery", "escalate_to_owner"),
+            tools=(
+                "logistics_delivery_slots",
+                "logistics_reschedule_delivery",
+                "escalate_to_owner",
+            ),
             instructions=RESCHEDULE_INSTRUCTIONS,
         ),
         Workflow(
@@ -403,7 +408,7 @@ PACK = Pack(
                 "signs off on in bulk; opt-out and quiet hours still apply."
             ),
             trigger=on_event("delivery.failed"),
-            tools=("mark_delivery_failed", "send_message"),
+            tools=("logistics_mark_delivery_failed", "send_message"),
             approval=PRE_APPROVED,
             handler=handle_delivery_failed,
         ),
@@ -425,7 +430,7 @@ PACK = Pack(
                 "Pre-approved: internal staff request with fixed wording."
             ),
             trigger=on_event("shipment.delivered"),
-            tools=("mark_delivered", "send_message"),
+            tools=("logistics_mark_delivered", "send_message"),
             approval=PRE_APPROVED,
             handler=request_pod,
         ),
@@ -433,7 +438,7 @@ PACK = Pack(
             name="pod_upload",
             description="Riders send 'POD <AWB>' with a photo; the reference is stored",
             trigger=on_message(keywords=["pod", "proof of delivery"], priority=50),
-            tools=("record_pod",),
+            tools=("logistics_record_pod",),
             handler=receive_pod,
             sticky_minutes=0,
         ),

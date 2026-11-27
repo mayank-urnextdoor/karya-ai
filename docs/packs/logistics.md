@@ -18,11 +18,11 @@ The sample profile (`src/karya/packs/logistics/karya.yaml`) is a fictional opera
 | Workflow | Trigger | Tools | Approval |
 | --- | --- | --- | --- |
 | `logistics.tracking` | message (default route; `track`, `awb`, `parcel`, `kahan hai`, `kab aayega`, `damaged`, `refund`, ...) | `track_shipment` (read), `escalate_to_owner` | Escalations wait for the owner. Claims, refunds, disputes and restricted-item questions always escalate. |
-| `logistics.reschedule` | message (`reschedule`, `redeliver`, `slot`, `dobara`, `deliver kar do`, `kal bhejo`, ...) | `delivery_slots` (read), `reschedule_delivery` (write), `escalate_to_owner` | Rescheduling writes the business's own sheet and tells the owner. A customer disputing the attempt is escalated, never argued with. |
-| `logistics.delivery_exception` | event `delivery.failed` `{awb, reason}` | `mark_delivery_failed` (write), `send_message` | Pre-approved: a fixed, neutral redelivery request. It never repeats the rider's note or blames the customer. The owner gets the rider's note. |
+| `logistics.reschedule` | message (`reschedule`, `redeliver`, `slot`, `dobara`, `deliver kar do`, `kal bhejo`, ...) | `logistics_delivery_slots` (read), `logistics_reschedule_delivery` (write), `escalate_to_owner` | Rescheduling writes the business's own sheet and tells the owner. A customer disputing the attempt is escalated, never argued with. |
+| `logistics.delivery_exception` | event `delivery.failed` `{awb, reason}` | `logistics_mark_delivery_failed` (write), `send_message` | Pre-approved: a fixed, neutral redelivery request. It never repeats the rider's note or blames the customer. The owner gets the rider's note. |
 | `logistics.driver_digest` | schedule `0 8 * * *` | `send_message` | Pre-approved: goes to staff, with fixed content (AWB, area, slot; no customer phone numbers). |
-| `logistics.proof_of_delivery` | event `shipment.delivered` `{awb}` | `mark_delivered` (write), `send_message` | Pre-approved: a fixed POD request to the assigned rider. |
-| `logistics.pod_upload` | message `POD <AWB>` with a photo | `record_pod` (write) | No send tool. The handler replies to the rider. |
+| `logistics.proof_of_delivery` | event `shipment.delivered` `{awb}` | `logistics_mark_delivered` (write), `send_message` | Pre-approved: a fixed POD request to the assigned rider. |
+| `logistics.pod_upload` | message `POD <AWB>` with a photo | `logistics_record_pod` (write) | No send tool. The handler replies to the rider. |
 
 Deterministic handlers never let the model write the text of a pre-approved message. To
 review each redelivery request before it goes out, add this to `karya.yaml`:
@@ -35,10 +35,10 @@ workflows:
 ### Safety and idempotency
 
 - **Ownership.** `track_shipment` only answers when the contact's phone is the shipment's
-  sender or receiver phone. `reschedule_delivery` only answers the receiver. A missing
+  sender or receiver phone. `logistics_reschedule_delivery` only answers the receiver. A missing
   AWB and someone else's AWB get the same error. Results never include the other party's
   phone number.
-- **POD.** `record_pod` accepts a photo only from the rider assigned to that AWB. The
+- **POD.** `logistics_record_pod` accepts a photo only from the rider assigned to that AWB. The
   stored reference comes from the message attachment (URL or filename), not from model
   input. Riders who are not assigned, missing photos and non-image files are refused with
   a reply in the rider's language.

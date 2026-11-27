@@ -13,7 +13,7 @@ steps:
   - say: "Namaste, mere GST ke kaunse documents baaki hain?"
     model:
       - tool_calls:
-          - name: my_checklist
+          - name: ca_document_checklist
             input: {service: GST}
       - text: >-
           Namaste Imran ji! November 2026 ke GST ke liye abhi Sales register aur Purchase
@@ -23,7 +23,7 @@ steps:
   - say: "Sales register abhi folder mein upload kar diya"
     model:
       - tool_calls:
-          - name: note_document_submitted
+          - name: ca_note_document_submitted
             input: {service: GST, item: Sales register (Nov 2026)}
       - text: >-
           Shukriya ji! Sales register note kar liya hai, team verify kar legi. Purchase
@@ -32,7 +32,7 @@ steps:
   - say: "Mera ITR file ho gaya kya?"
     model:
       - tool_calls:
-          - name: my_engagement_status
+          - name: ca_engagement_status
             input: {}
       - text: >-
           Ji haan, records ke hisaab se aapka ITR (AY 2026-27) 28 Oct 2026 ko file ho gaya
@@ -58,10 +58,10 @@ steps:
   - say: "Invoice INV-2026-011 ka payment kar diya, UPI ref 8812, Rs 5900"
     model:
       - tool_calls:
-          - name: my_invoices
+          - name: ca_my_invoices
             input: {}
       - tool_calls:
-          - name: report_payment
+          - name: ca_report_payment
             input: {invoice_id: INV-2026-011, amount_inr: 5900, reference: "UPI ref 8812"}
       - text: >-
           Dhanyavaad Imran ji! Rs 5,900 (UPI ref 8812) ki jaankari team ko de di hai, match

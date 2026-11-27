@@ -175,7 +175,7 @@ def _open_slots(ctx: ToolContext, day: date) -> list[str]:
 
 
 @tool(risk="read")
-async def delivery_slots(ctx: ToolContext, args: SlotsInput) -> dict[str, object]:
+async def logistics_delivery_slots(ctx: ToolContext, args: SlotsInput) -> dict[str, object]:
     """Redelivery slots that can still be chosen on a day."""
     remember_language(ctx)
     _check_day(ctx, args.day)
@@ -189,11 +189,13 @@ async def delivery_slots(ctx: ToolContext, args: SlotsInput) -> dict[str, object
 class RescheduleInput(BaseModel):
     awb: str = Field(min_length=4, max_length=20)
     day: date = Field(description="Local redelivery date, YYYY-MM-DD")
-    slot: str = Field(description="One of the slots returned by delivery_slots, e.g. 10:00-13:00")
+    slot: str = Field(
+        description="One of the slots returned by logistics_delivery_slots, e.g. 10:00-13:00"
+    )
 
 
 @tool(risk="write", summary=lambda a: f"Redeliver {a.awb} on {a.day} {a.slot}")
-async def reschedule_delivery(ctx: ToolContext, args: RescheduleInput) -> dict[str, str]:
+async def logistics_reschedule_delivery(ctx: ToolContext, args: RescheduleInput) -> dict[str, str]:
     """Book a redelivery slot for a shipment addressed to this customer."""
     remember_language(ctx)
     row, role = await _owned(ctx, args.awb, receiver_only=True)
@@ -229,7 +231,7 @@ class FailedInput(BaseModel):
 
 
 @tool(risk="write", summary=lambda a: f"Mark {a.awb} delivery failed")
-async def mark_delivery_failed(ctx: ToolContext, args: FailedInput) -> dict[str, str]:
+async def logistics_mark_delivery_failed(ctx: ToolContext, args: FailedInput) -> dict[str, str]:
     """Record a failed delivery attempt and tell the owner (used by the exception workflow)."""
     row = await find_shipment(ctx, args.awb)
     if row is None:
@@ -262,7 +264,7 @@ class AwbRef(BaseModel):
 
 
 @tool(risk="write", summary=lambda a: f"Mark {a.awb} delivered")
-async def mark_delivered(ctx: ToolContext, args: AwbRef) -> dict[str, str]:
+async def logistics_mark_delivered(ctx: ToolContext, args: AwbRef) -> dict[str, str]:
     """Mark a shipment delivered and return its rider (used by the POD workflow)."""
     row = await find_shipment(ctx, args.awb)
     if row is None:
@@ -285,7 +287,7 @@ async def mark_delivered(ctx: ToolContext, args: AwbRef) -> dict[str, str]:
 
 
 @tool(risk="write", summary=lambda a: f"Store proof of delivery for {a.awb}")
-async def record_pod(ctx: ToolContext, args: AwbRef) -> dict[str, str]:
+async def logistics_record_pod(ctx: ToolContext, args: AwbRef) -> dict[str, str]:
     """Store the photo attached to the current message as proof of delivery.
 
     Errors start with a code the workflow turns into a reply: ``not_rider``,
@@ -328,11 +330,11 @@ async def record_pod(ctx: ToolContext, args: AwbRef) -> dict[str, str]:
 
 TOOLS: tuple[AnyTool, ...] = (
     track_shipment,
-    delivery_slots,
-    reschedule_delivery,
-    mark_delivery_failed,
-    mark_delivered,
-    record_pod,
+    logistics_delivery_slots,
+    logistics_reschedule_delivery,
+    logistics_mark_delivery_failed,
+    logistics_mark_delivered,
+    logistics_record_pod,
 )
 
 

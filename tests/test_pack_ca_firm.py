@@ -58,7 +58,7 @@ async def test_english_demo_end_to_end() -> None:
     result = await run_demo(PACK, load_demo(PACK.demo_scripts()["english"]))
     text = result.transcript
     assert "route -> ca_firm.documents (keyword)" in text
-    assert "tool note_document_submitted" in text and "-> ok" in text
+    assert "tool ca_note_document_submitted" in text and "-> ok" in text
     assert "Approval #1 needed (ca_firm.documents): [other]" in text
     assert "Approval #2 needed (ca_firm.queries): Mark INV-2026-014 paid" in text
     assert "your payment for invoice INV-2026-014 is now confirmed" in text
@@ -81,7 +81,7 @@ async def test_english_demo_end_to_end() -> None:
 async def test_hinglish_demo_end_to_end() -> None:
     result = await run_demo(PACK, load_demo(PACK.demo_scripts()["hinglish"]))
     text = result.transcript
-    assert "tool my_engagement_status {} -> ok" in text
+    assert "tool ca_engagement_status {} -> ok" in text
     assert "consent: opt_out" in text
     assert "ki due date 20 Dec 2026 hai" in text  # Hinglish proactive reminder
     assert '"skipped": ["C002: opted out"]' in text
@@ -129,9 +129,9 @@ def _sent(engine: Engine, phone: str | None = None) -> list[str]:
 @pytest.mark.parametrize(
     ("tool", "message"),
     [
-        ("my_checklist", "pending documents?"),
-        ("my_invoices", "invoice please"),
-        ("my_engagement_status", "itr status please"),
+        ("ca_document_checklist", "pending documents?"),
+        ("ca_my_invoices", "invoice please"),
+        ("ca_engagement_status", "itr status please"),
     ],
 )
 async def test_non_clients_get_nothing(tool: str, message: str) -> None:
@@ -146,13 +146,13 @@ async def test_client_only_sees_own_records() -> None:
     clock, provider = FakeClock(MON_0930), ScriptedProvider()
     engine = await _engine(clock, provider)
     provider.queue(
-        {"tool_calls": [{"name": "my_checklist", "input": {}}]},
+        {"tool_calls": [{"name": "ca_document_checklist", "input": {}}]},
         {"text": "ok"},
     )
     await _say(engine, clock, IMRAN, "documents?")
     result = _last_tool_result(provider)
     assert "Sales register" in result and "Form 16" not in result and "C001" not in result
-    provider.queue({"tool_calls": [{"name": "my_invoices", "input": {}}]}, {"text": "ok"})
+    provider.queue({"tool_calls": [{"name": "ca_my_invoices", "input": {}}]}, {"text": "ok"})
     await _say(engine, clock, IMRAN, "invoice?")
     assert "INV-2026-011" in _last_tool_result(provider)
     assert "INV-2026-014" not in _last_tool_result(provider)
@@ -165,7 +165,7 @@ async def test_cannot_report_payment_on_someone_elses_invoice() -> None:
         {
             "tool_calls": [
                 {
-                    "name": "report_payment",
+                    "name": "ca_report_payment",
                     "input": {"invoice_id": "INV-2026-014", "amount_inr": 1, "reference": "x1"},
                 }
             ]
@@ -188,7 +188,7 @@ async def test_payment_report_needs_owner_and_reject_keeps_unpaid() -> None:
         {
             "tool_calls": [
                 {
-                    "name": "report_payment",
+                    "name": "ca_report_payment",
                     "input": {"invoice_id": "INV-2026-014", "amount_inr": 11800, "reference": "r9"},
                 }
             ]
@@ -209,7 +209,7 @@ async def test_payment_report_needs_owner_and_reject_keeps_unpaid() -> None:
 def test_money_tool_cannot_be_pre_approved() -> None:
     clock = FakeClock(MON_0930)
     config = load_config(PACK.profile_template)
-    with pytest.raises(ValueError, match="report_payment"):
+    with pytest.raises(ValueError, match="ca_report_payment"):
         Engine(
             profile=config.business,
             packs=[PACK],
@@ -218,7 +218,7 @@ def test_money_tool_cannot_be_pre_approved() -> None:
             connectors=default_registry(clock),
             clock=clock,
             workflow_overrides={
-                "ca_firm.queries": WorkflowOverride(auto_approve=["report_payment"])
+                "ca_firm.queries": WorkflowOverride(auto_approve=["ca_report_payment"])
             },
         )
 
@@ -230,7 +230,7 @@ async def test_document_submission_records_attachment_and_validates_item() -> No
         {
             "tool_calls": [
                 {
-                    "name": "note_document_submitted",
+                    "name": "ca_note_document_submitted",
                     "input": {"service": "ITR", "item": "Bank interest certificates"},
                 }
             ]
@@ -247,7 +247,7 @@ async def test_document_submission_records_attachment_and_validates_item() -> No
     provider.queue(
         {
             "tool_calls": [
-                {"name": "note_document_submitted", "input": {"service": "ITR", "item": "Xyz"}}
+                {"name": "ca_note_document_submitted", "input": {"service": "ITR", "item": "Xyz"}}
             ]
         },
         {"text": "Which document?"},
@@ -305,7 +305,7 @@ async def test_deadline_reminder_needs_approval_and_is_idempotent() -> None:
     clock.set(_ist(13, 10))
     await scheduler.tick()
     await engine.run_scheduled("ca_firm.deadline_reminders", _ist(13, 10))  # manual re-run
-    pending = [a for a in engine.pending_approvals() if a.tool == "send_deadline_reminders"]
+    pending = [a for a in engine.pending_approvals() if a.tool == "ca_send_deadline_reminders"]
     assert len(pending) == 1
     assert "SAMPLE DATE - verify" in pending[0].summary
     assert _sent(engine, ROHAN.phone) == []  # nothing before the owner approves
@@ -313,7 +313,9 @@ async def test_deadline_reminder_needs_approval_and_is_idempotent() -> None:
     assert len(_sent(engine, ROHAN.phone)) == 1 and len(_sent(engine, IMRAN.phone)) == 1
     assert _sent(engine, "+919000000304") == []  # no reminder consent
     await engine.run_scheduled("ca_firm.deadline_reminders", _ist(13, 10))
-    assert len([a for a in engine.db.approvals.list_all() if a.tool == "send_deadline_reminders"])
+    assert len(
+        [a for a in engine.db.approvals.list_all() if a.tool == "ca_send_deadline_reminders"]
+    )
     assert len(_sent(engine, ROHAN.phone)) == 1
 
 

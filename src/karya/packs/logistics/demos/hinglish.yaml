@@ -27,10 +27,10 @@ steps:
     say: "Kal shaam 5 se 8 wale slot mein dobara deliver kar do"
     model:
       - tool_calls:
-          - name: delivery_slots
+          - name: logistics_delivery_slots
             input: {day: "2026-12-09"}
       - tool_calls:
-          - name: reschedule_delivery
+          - name: logistics_reschedule_delivery
             input: {awb: SL10005, day: "2026-12-09", slot: "17:00-20:00"}
       - text: >-
           Ho gaya ji! SL10005 ab Wednesday 9 Dec ko shaam 5 se 8 baje ke beech deliver

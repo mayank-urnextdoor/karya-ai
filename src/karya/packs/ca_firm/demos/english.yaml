@@ -14,7 +14,7 @@ steps:
   - say: "Hi, which documents are still pending for my ITR?"
     model:
       - tool_calls:
-          - name: my_checklist
+          - name: ca_document_checklist
             input: {service: ITR}
       - text: >-
           Hi Rohan! For your ITR (AY 2026-27) we are still waiting for your Form 16 and your
@@ -24,7 +24,7 @@ steps:
   - say: "I've uploaded the Form 16 to the folder just now."
     model:
       - tool_calls:
-          - name: note_document_submitted
+          - name: ca_note_document_submitted
             input: {service: ITR, item: Form 16}
       - text: >-
           Thank you! I've noted that you uploaded Form 16; the team will verify it. The bank
@@ -48,10 +48,10 @@ steps:
   - say: "I paid invoice INV-2026-014 yesterday by UPI, ref 4471, Rs 11800."
     model:
       - tool_calls:
-          - name: my_invoices
+          - name: ca_my_invoices
             input: {}
       - tool_calls:
-          - name: report_payment
+          - name: ca_report_payment
             input: {invoice_id: INV-2026-014, amount_inr: 11800, reference: "UPI ref 4471"}
       - text: >-
           Thank you, Rohan. I've passed your payment of Rs 11,800 for INV-2026-014 (UPI ref

@@ -191,7 +191,7 @@ class ChecklistQuery(BaseModel):
 
 
 @tool(risk="read")
-async def my_checklist(ctx: ToolContext, args: ChecklistQuery) -> dict[str, object]:
+async def ca_document_checklist(ctx: ToolContext, args: ChecklistQuery) -> dict[str, object]:
     """List the document checklist (pending / submitted / received) for this client."""
     remember_language(ctx)
     client = await own_client(ctx)
@@ -208,11 +208,13 @@ async def my_checklist(ctx: ToolContext, args: ChecklistQuery) -> dict[str, obje
 
 class SubmittedInput(BaseModel):
     service: str = Field(description="Service of the checklist item, e.g. ITR or GST")
-    item: str = Field(min_length=2, description="Checklist item exactly as my_checklist shows it")
+    item: str = Field(
+        min_length=2, description="Checklist item exactly as ca_document_checklist shows it"
+    )
 
 
 @tool(risk="write", summary=lambda a: f"Mark '{a.item}' ({a.service}) as submitted")
-async def note_document_submitted(ctx: ToolContext, args: SubmittedInput) -> dict[str, str]:
+async def ca_note_document_submitted(ctx: ToolContext, args: SubmittedInput) -> dict[str, str]:
     """Record that the client says they sent a checklist document. Marks it `submitted`
     (staff verify and mark it `received`); stores only attachment references."""
     remember_language(ctx)
@@ -249,7 +251,7 @@ class NoInput(BaseModel):
 
 
 @tool(risk="read")
-async def my_engagement_status(ctx: ToolContext, args: NoInput) -> list[dict[str, str]]:
+async def ca_engagement_status(ctx: ToolContext, args: NoInput) -> list[dict[str, str]]:
     """Status of this client's engagements (e.g. ITR filed?) exactly as the firm recorded it."""
     remember_language(ctx)
     client = await own_client(ctx)
@@ -259,7 +261,7 @@ async def my_engagement_status(ctx: ToolContext, args: NoInput) -> list[dict[str
 
 
 @tool(risk="read")
-async def my_invoices(ctx: ToolContext, args: NoInput) -> list[dict[str, str]]:
+async def ca_my_invoices(ctx: ToolContext, args: NoInput) -> list[dict[str, str]]:
     """This client's fee invoices and whether they are paid."""
     remember_language(ctx)
     client = await own_client(ctx)
@@ -269,7 +271,7 @@ async def my_invoices(ctx: ToolContext, args: NoInput) -> list[dict[str, str]]:
 
 
 class PaymentInput(BaseModel):
-    invoice_id: str = Field(description="Invoice id from my_invoices, e.g. INV-2026-014")
+    invoice_id: str = Field(description="Invoice id from ca_my_invoices, e.g. INV-2026-014")
     amount_inr: int = Field(gt=0, description="Amount the client says they paid, in rupees")
     reference: str = Field(
         min_length=2, max_length=80, description="Payment reference the client gave (UPI ref)"
@@ -280,7 +282,7 @@ class PaymentInput(BaseModel):
     risk="money",
     summary=lambda a: f"Mark {a.invoice_id} paid: Rs {a.amount_inr}, ref {a.reference}",
 )
-async def report_payment(ctx: ToolContext, args: PaymentInput) -> dict[str, str]:
+async def ca_report_payment(ctx: ToolContext, args: PaymentInput) -> dict[str, str]:
     """Record a payment the client reports for one of their invoices. Runs only after the
     owner confirms the money arrived; until then the invoice stays unpaid."""
     remember_language(ctx)
@@ -321,7 +323,7 @@ def _deadline_summary(a: DeadlineInput) -> str:
 
 
 @tool(risk="send", summary=_deadline_summary)
-async def send_deadline_reminders(ctx: ToolContext, args: DeadlineInput) -> dict[str, Any]:
+async def ca_send_deadline_reminders(ctx: ToolContext, args: DeadlineInput) -> dict[str, Any]:
     """Send one due-date reminder to every consenting client engaged for the service,
     listing their pending documents, each in the client's language."""
     sheets = ctx.connectors.sheets
@@ -393,7 +395,7 @@ class InvoiceReminderInput(BaseModel):
         f"Invoice reminder {a.invoice_id} (day {a.step_days}) to {a.client_name}: {a.text}"
     ),
 )
-async def send_invoice_reminder(ctx: ToolContext, args: InvoiceReminderInput) -> dict[str, str]:
+async def ca_send_invoice_reminder(ctx: ToolContext, args: InvoiceReminderInput) -> dict[str, str]:
     """Send a polite reminder for an unpaid invoice and record it on the invoice row."""
     sheets = ctx.connectors.sheets
     rows = await sheets.find_rows(INVOICES, invoice_id=args.invoice_id)
@@ -457,11 +459,11 @@ def run_day(ctx: ToolContext, raw: dict[str, Any]) -> date:
 
 
 TOOLS: tuple[AnyTool, ...] = (
-    my_checklist,
-    note_document_submitted,
-    my_engagement_status,
-    my_invoices,
-    report_payment,
-    send_deadline_reminders,
-    send_invoice_reminder,
+    ca_document_checklist,
+    ca_note_document_submitted,
+    ca_engagement_status,
+    ca_my_invoices,
+    ca_report_payment,
+    ca_send_deadline_reminders,
+    ca_send_invoice_reminder,
 )

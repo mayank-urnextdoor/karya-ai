@@ -8,7 +8,7 @@ Workflows
 ``ca_firm.documents``           chat: document checklist, client says a document was sent
                                 (LLM; marks it ``submitted``, staff mark ``received``)
 ``ca_firm.queries``             chat, default route: engagement status ("is my return
-                                filed?"), invoices, payment reports (LLM; ``report_payment``
+                                filed?"), invoices, payment reports (LLM; ``ca_report_payment``
                                 is a ``money`` tool, so the owner always confirms)
 ``ca_firm.deadline_reminders``  10:00 daily: due dates from the firm's ``due_dates`` sheet;
                                 one owner approval per due date and offset, which doubles as
@@ -80,19 +80,19 @@ Other rules:
 """
 
 DOCUMENTS_INSTRUCTIONS = """\
-- Call my_checklist before saying what is pending; list only items it returned, with the
+- Call ca_document_checklist before saying what is pending; list only items it returned, with the
   upload folder link.
 - When the client says they have sent or uploaded a document, call
-  note_document_submitted with the item exactly as my_checklist shows it. Say the team will
-  verify it; never say it has been received or checked.
+  ca_note_document_submitted with the item exactly as ca_document_checklist shows it.
+  Say the team will verify it; never say it has been received or checked.
 - If a tool returns an ERROR, explain briefly and offer to have the team call back.
 """
 
 QUERIES_INSTRUCTIONS = """\
-- "Is my return filed?" and similar: call my_engagement_status and repeat the recorded
+- "Is my return filed?" and similar: call ca_engagement_status and repeat the recorded
   status exactly; do not add predictions (e.g. refund timing).
-- Invoice questions: call my_invoices.
-- When the client says they paid an invoice, call my_invoices, then report_payment with the
+- Invoice questions: call ca_my_invoices.
+- When the client says they paid an invoice, call ca_my_invoices, then ca_report_payment with the
   amount and the reference they gave. Say the team will confirm once it is matched; never
   say it is marked paid before the tool result confirms it.
 - After an owner decision you may be asked to write a follow-up; keep it to one line.
@@ -136,7 +136,7 @@ async def propose_deadline_reminders(wf: WorkflowContext) -> None:
             if ctx.kv.get(key):
                 continue
             outcome = await wf.call_tool(
-                "send_deadline_reminders",
+                "ca_send_deadline_reminders",
                 {
                     "due_id": v["due_id"],
                     "due_date": due.isoformat(),
@@ -185,7 +185,7 @@ async def propose_invoice_followups(wf: WorkflowContext) -> None:
         if ctx.kv.get(key) or is_opted_out(ctx, client_contact(client)):
             continue
         outcome = await wf.call_tool(
-            "send_invoice_reminder",
+            "ca_send_invoice_reminder",
             {
                 "invoice_id": v["invoice_id"],
                 "client_name": client.values.get("name", ""),
@@ -255,7 +255,7 @@ PACK = Pack(
                 intents=["documents"],
                 priority=10,
             ),
-            tools=("my_checklist", "note_document_submitted", "escalate_to_owner"),
+            tools=("ca_document_checklist", "ca_note_document_submitted", "escalate_to_owner"),
             instructions=DOCUMENTS_INSTRUCTIONS,
         ),
         Workflow(
@@ -280,7 +280,12 @@ PACK = Pack(
                 intents=["status", "billing"],
                 default=True,
             ),
-            tools=("my_engagement_status", "my_invoices", "report_payment", "escalate_to_owner"),
+            tools=(
+                "ca_engagement_status",
+                "ca_my_invoices",
+                "ca_report_payment",
+                "escalate_to_owner",
+            ),
             instructions=QUERIES_INSTRUCTIONS,
             resume_after_approval=True,
         ),
@@ -289,14 +294,14 @@ PACK = Pack(
             description="Reminders before the due dates in the firm's due_dates sheet; the "
             "owner approves (and so verifies) each due date before anything is sent",
             trigger=on_schedule("0 10 * * *"),
-            tools=("send_deadline_reminders",),
+            tools=("ca_send_deadline_reminders",),
             handler=propose_deadline_reminders,
         ),
         Workflow(
             name="invoice_followups",
             description="Polite reminders for unpaid fee invoices; owner approves each",
             trigger=on_schedule("0 11 * * *"),
-            tools=("send_invoice_reminder",),
+            tools=("ca_send_invoice_reminder",),
             handler=propose_invoice_followups,
         ),
     ),

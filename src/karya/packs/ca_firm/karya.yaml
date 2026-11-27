@@ -52,4 +52,4 @@ storage:
 # Deadline reminders and invoice follow-ups always ask the CA first. Do not auto-approve
 # deadline reminders unless your due_dates sheet is reviewed after every notification.
 # workflows:
-#   ca_firm.invoice_followups: {auto_approve: [send_invoice_reminder]}
+#   ca_firm.invoice_followups: {auto_approve: [ca_send_invoice_reminder]}

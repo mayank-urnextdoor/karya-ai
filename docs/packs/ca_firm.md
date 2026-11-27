@@ -19,10 +19,10 @@ karya simulate --pack ca_firm --script hinglish
 
 | Workflow | Trigger | Tools | Approval |
 | --- | --- | --- | --- |
-| `ca_firm.documents` | message: `documents`, `checklist`, `pending`, `form 16`, `upload`, `bhej diya`, `kaunse documents`, `baaki`, ... | `my_checklist` (read), `note_document_submitted` (write), `escalate_to_owner` | Escalations need the CA. Reads and writes run directly on the client's own rows. |
-| `ca_firm.queries` (default) | message: `status`, `filed`, `itr`, `invoice`, `payment`, `paid`, `kar diya`, `ho gaya`, ... | `my_engagement_status` (read), `my_invoices` (read), `report_payment` (**money**), `escalate_to_owner` | `report_payment` always needs the CA, and money tools cannot be pre-approved. The run resumes after the decision so the client gets told the outcome. |
-| `ca_firm.deadline_reminders` | schedule `0 10 * * *` | `send_deadline_reminders` (send) | One approval for each due date and offset. The approval message shows the description, date and source note, so approving it is also the firm's check that the date is right. If the date in the sheet changes before approval, nothing is sent. |
-| `ca_firm.invoice_followups` | schedule `0 11 * * *` | `send_invoice_reminder` (send) | Every reminder needs approval, as the catalogue requires. The CA can edit the text before it goes. |
+| `ca_firm.documents` | message: `documents`, `checklist`, `pending`, `form 16`, `upload`, `bhej diya`, `kaunse documents`, `baaki`, ... | `ca_document_checklist` (read), `ca_note_document_submitted` (write), `escalate_to_owner` | Escalations need the CA. Reads and writes run directly on the client's own rows. |
+| `ca_firm.queries` (default) | message: `status`, `filed`, `itr`, `invoice`, `payment`, `paid`, `kar diya`, `ho gaya`, ... | `ca_engagement_status` (read), `ca_my_invoices` (read), `ca_report_payment` (**money**), `escalate_to_owner` | `ca_report_payment` always needs the CA, and money tools cannot be pre-approved. The run resumes after the decision so the client gets told the outcome. |
+| `ca_firm.deadline_reminders` | schedule `0 10 * * *` | `ca_send_deadline_reminders` (send) | One approval for each due date and offset. The approval message shows the description, date and source note, so approving it is also the firm's check that the date is right. If the date in the sheet changes before approval, nothing is sent. |
+| `ca_firm.invoice_followups` | schedule `0 11 * * *` | `ca_send_invoice_reminder` (send) | Every reminder needs approval, as the catalogue requires. The CA can edit the text before it goes. |
 
 Deterministic jobs are idempotent: they keep keys in the pack's KV store,
 `deadline:<due_id>:<due_date>:<offset>` and `invoice:<invoice_id>:<step>`. Re-running a job
@@ -83,7 +83,7 @@ language.
   attachment URL or file name. A document the client says they sent is marked `submitted`.
   Only staff mark it `received`.
 - **Payments.** A client saying they paid changes nothing until the CA confirms it, because
-  `report_payment` is a `money` tool.
+  `ca_report_payment` is a `money` tool.
 - **Ownership.** Every customer-facing tool looks up the client by the phone number or email
   of the conversation. A missing record and someone else's record return the same error.
 

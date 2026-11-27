@@ -120,7 +120,9 @@ async def test_english_demo_end_to_end() -> None:
     assert "Rider note: Customer phone not reachable" in text  # owner only
     request = [s.message.text for s in result.sent if "could not complete" in s.message.text]
     assert request and "gate locked" not in request[0]  # never repeated to the customer
-    assert "tool reschedule_delivery" in text and "Redelivery booked by the receiver" in text
+    assert (
+        "tool logistics_reschedule_delivery" in text and "Redelivery booked by the receiver" in text
+    )
     assert "approval #1 -> executed" in text and "Please share 2-3" in text
     assert "Good morning Imran bhai" in text  # rider digest in the rider's language
     assert "POD SL10001" in text
@@ -167,7 +169,13 @@ async def test_only_the_receiver_can_reschedule() -> None:
     engine = await _engine(clock, provider)
     await _set(engine, "SL10001", status="delivery_failed")
     for who in (MALLORY, SENDER):
-        _call(provider, "reschedule_delivery", awb="SL10001", day="2026-12-08", slot="10:00-13:00")
+        _call(
+            provider,
+            "logistics_reschedule_delivery",
+            awb="SL10001",
+            day="2026-12-08",
+            slot="10:00-13:00",
+        )
         await _say(engine, clock, who, "reschedule SL10001")
         assert "no shipment SL10001 linked" in _last_tool_result(provider)
     assert (await _shipment(engine, "SL10001"))["status"] == "delivery_failed"
@@ -184,18 +192,30 @@ async def test_reschedule_validation() -> None:
         ("2026-12-07", "10:00-13:00", "already started today"),  # it is 10:00 now
     ]
     for day, slot, error in cases:
-        _call(provider, "reschedule_delivery", awb="SL10001", day=day, slot=slot)
+        _call(provider, "logistics_reschedule_delivery", awb="SL10001", day=day, slot=slot)
         await _say(engine, clock, NEHA, "reschedule please")
         assert error in _last_tool_result(provider), (day, slot)
     clock.set(ist(10, 10, 0))  # Thursday: Sunday is within the window but closed
-    _call(provider, "reschedule_delivery", awb="SL10001", day="2026-12-13", slot="10:00-13:00")
+    _call(
+        provider,
+        "logistics_reschedule_delivery",
+        awb="SL10001",
+        day="2026-12-13",
+        slot="10:00-13:00",
+    )
     await _say(engine, clock, NEHA, "reschedule please")
     assert "no deliveries on Sunday" in _last_tool_result(provider)
     clock.set(MON_10AM)
-    _call(provider, "reschedule_delivery", awb="SL10002", day="2026-12-08", slot="10:00-13:00")
+    _call(
+        provider,
+        "logistics_reschedule_delivery",
+        awb="SL10002",
+        day="2026-12-08",
+        slot="10:00-13:00",
+    )
     await _say(engine, clock, NEHA, "reschedule SL10002")
     assert "is 'delivered' and cannot be rescheduled" in _last_tool_result(provider)
-    _call(provider, "delivery_slots", day="2026-12-07")
+    _call(provider, "logistics_delivery_slots", day="2026-12-07")
     await _say(engine, clock, NEHA, "slot today?")
     assert '"slots": ["14:00-17:00", "17:00-20:00"]' in _last_tool_result(provider)
 
@@ -204,7 +224,13 @@ async def test_reschedule_updates_sheet_and_notifies_owner() -> None:
     clock, provider = FakeClock(MON_10AM), ScriptedProvider()
     engine = await _engine(clock, provider)
     await _set(engine, "SL10001", status="delivery_failed")
-    _call(provider, "reschedule_delivery", awb="SL10001", day="2026-12-09", slot="17:00 - 20:00")
+    _call(
+        provider,
+        "logistics_reschedule_delivery",
+        awb="SL10001",
+        day="2026-12-09",
+        slot="17:00 - 20:00",
+    )
     await _say(engine, clock, NEHA, "reschedule SL10001")
     row = await _shipment(engine, "SL10001")
     assert (row["status"], row["delivery_date"], row["delivery_slot"]) == (
