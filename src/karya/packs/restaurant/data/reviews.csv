@@ -1,0 +1,5 @@
+review_id,received_at,source,author,phone,rating,text,reply,reply_status
+rev_0001,2026-12-06T22:10+05:30,google,Sample Reviewer K,,5,Loved the dal makhani and the quick service. Will come again!,"Thank you so much, K! We're glad you enjoyed the dal makhani. See you again soon.",ready_to_post
+rev_0002,2026-12-11T21:40+05:30,google,Sample Reviewer N,,2,Waited 40 minutes for our food on Friday night and the naan was cold. Staff were polite though.,,
+rev_0003,2026-12-12T21:20+05:30,whatsapp,Simran,+919000000302,4,Khana bahut accha tha! Bas paneer tikka thoda zyada spicy tha. Next time kam mirch please.,,
+rev_0004,2026-12-12T22:05+05:30,whatsapp,Arjun Mehta,+919000000301,3,"Food was great, especially the dal makhani, but we waited 20 minutes for our table even though we had booked.",,

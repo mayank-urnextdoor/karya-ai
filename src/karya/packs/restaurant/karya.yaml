@@ -1,0 +1,82 @@
+# karya.yaml - sample profile for the `restaurant` pack.
+# Everything here is example data for a fictional restaurant. Replace it with your own.
+pack: restaurant
+
+business:
+  name: Rasoi Junction
+  type: restaurant
+  description: Family restaurant serving North Indian and Indo-Chinese food, dine-in and takeaway. (Sample data.)
+  timezone: Asia/Kolkata
+  languages: [en, hi, hinglish]
+  address: "Plot 7, Example Lane, Sample Nagar, Pune, Maharashtra"
+  phone: "+91 90000 00300"
+  hours:
+    mon: ["19:00-23:00"]
+    tue: ["12:00-15:30", "19:00-23:00"]
+    wed: ["12:00-15:30", "19:00-23:00"]
+    thu: ["12:00-15:30", "19:00-23:00"]
+    fri: ["12:00-15:30", "19:00-23:00"]
+    sat: ["12:00-16:00", "19:00-23:30"]
+    sun: ["12:00-16:00", "19:00-23:30"]
+  services:
+    cuisine: North Indian, Indo-Chinese
+    seating: "40 covers, family section, no bar"
+    reservations:
+      table_minutes: 90          # how long a table is held
+      capacity_covers: 40        # seats that can be booked per sitting
+      max_party_auto: 8          # bigger parties wait for the owner
+      max_party_size: 30         # largest group the restaurant can host
+      slot_step_minutes: 30
+      min_notice_minutes: 60
+    takeaway:
+      min_prep_minutes: 30
+      packing_charge_inr: 20
+      max_items: 25
+      max_discount_pct: 10
+    payment_modes: [cash, UPI, card]
+    menu:
+      - {name: Paneer Tikka, category: starters, price_inr: 260, veg: true, allergens: [dairy]}
+      - {name: Veg Manchurian, category: starters, price_inr: 220, veg: true, allergens: [gluten, soy]}
+      - {name: Chicken Tikka, category: starters, price_inr: 320, veg: false, allergens: [dairy]}
+      - {name: Paneer Butter Masala, category: mains, price_inr: 280, veg: true, allergens: [dairy, nuts]}
+      - {name: Dal Makhani, category: mains, price_inr: 240, veg: true, allergens: [dairy]}
+      - {name: Chole, category: mains, price_inr: 200, veg: true, allergens: []}
+      - {name: Butter Chicken, category: mains, price_inr: 340, veg: false, allergens: [dairy, nuts]}
+      - {name: Veg Hakka Noodles, category: mains, price_inr: 210, veg: true, allergens: [gluten, soy]}
+      - {name: Jeera Rice, category: rice, price_inr: 160, veg: true, allergens: []}
+      - {name: Butter Naan, category: breads, price_inr: 60, veg: true, allergens: [gluten, dairy]}
+      - {name: Tandoori Roti, category: breads, price_inr: 30, veg: true, allergens: [gluten]}
+      - {name: Gulab Jamun, category: desserts, price_inr: 90, veg: true, allergens: [dairy, gluten]}
+      - {name: Kulfi, category: desserts, price_inr: 110, veg: true, allergens: [dairy, nuts], available: false}
+  policies:
+    allergens: >-
+      Allergens are listed as written by our kitchen. Our kitchen also handles nuts, dairy,
+      gluten, soy and sesame, so we cannot guarantee any dish is free from traces. Guests
+      with allergies should speak to the manager before ordering.
+    reservations: "Tables are held for 15 minutes after the booking time."
+    cancellation: "Please cancel at least 2 hours before your booking."
+    large_groups: "Groups above 8 and private events are confirmed by the manager."
+    takeaway: "Pay at pickup. Orders are confirmed by the restaurant on WhatsApp."
+    offers:
+      - "WEEKDAY10: 10% off takeaway subtotal, Tuesday to Thursday lunch only."
+  owner:
+    name: Sample Owner (Rasoi Junction)
+    phone: "+919000000300"
+  owner_channel: whatsapp
+
+compliance:
+  quiet_hours: {start: "22:00", end: "09:30"}
+  max_outbound_per_contact_per_hour: 10
+
+llm:
+  provider: anthropic
+  model: claude-sonnet-5-5
+  effort: medium
+  max_steps: 8
+
+storage:
+  path: karya.db
+
+# Per-workflow approval overrides, e.g. to stop approving every review reply:
+# workflows:
+#   restaurant.review_replies: {auto_approve: [post_guest_review_reply]}
