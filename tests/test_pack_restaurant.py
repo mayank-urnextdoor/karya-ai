@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from karya.bootstrap import build_engine, default_registry
 from karya.clock import FakeClock
 from karya.demo import load_demo, run_demo
 from karya.engine import Engine
@@ -17,7 +16,7 @@ from karya.llm.scripted import ScriptedProvider
 from karya.pack import discover_packs, get_pack
 from karya.profile import WorkflowOverride, load_config
 from karya.scheduler import Scheduler
-from karya.storage import Database
+from karya.testing import build_test_engine, tool_results
 
 PACK = get_pack("restaurant")
 ARJUN = Contact(phone="+919000000301", name="Arjun")
@@ -30,19 +29,9 @@ FRI_11AM = datetime(2026, 12, 11, 5, 30, tzinfo=UTC)  # Friday 11:00 IST
 async def _engine(
     clock: FakeClock, provider: ScriptedProvider, **overrides: WorkflowOverride
 ) -> Engine:
-    config = load_config(PACK.profile_template)
-    if overrides:
-        config.workflows.update(overrides)
-    engine = build_engine(
-        config,
-        base_dir=PACK.root,
-        provider=provider,
-        clock=clock,
-        db=Database(":memory:", clock=clock),
-        connectors=default_registry(clock),
+    return await build_test_engine(
+        [PACK], clock=clock, provider=provider, workflow_overrides=overrides
     )
-    await engine.setup()
-    return engine
 
 
 async def _say(engine: Engine, clock: FakeClock, contact: Contact, text: str) -> Any:
@@ -53,20 +42,6 @@ async def _say(engine: Engine, clock: FakeClock, contact: Contact, text: str) ->
 
 def _call(name: str, **args: Any) -> dict[str, Any]:
     return {"tool_calls": [{"name": name, "input": args}]}
-
-
-def _tool_results(provider: ScriptedProvider) -> list[str]:
-    """Every tool result the model has seen, oldest first."""
-    seen: list[str] = []
-    for request in provider.requests:
-        last = request.messages[-1]
-        for block in last.content:
-            content = getattr(block, "content", None)
-            if isinstance(content, str):
-                if content.startswith("<tool_output"):
-                    content = content.split("\n", 1)[1].rsplit("\n", 1)[0]
-                seen.append(content)
-    return seen
 
 
 def _to(engine: Engine, contact: Contact) -> list[str]:
@@ -184,7 +159,7 @@ async def test_cannot_cancel_someone_elses_reservation() -> None:
     for rid in ("apt_0001", "apt_0999"):
         provider.queue(_call("cancel_reservation", reservation_id=rid), {"text": "Not found."})
         await _say(engine, clock, MALLORY, f"cancel reservation {rid}")
-    errors = [r for r in _tool_results(provider) if "no active reservation" in r]
+    errors = [r for r in tool_results(provider) if "no active reservation" in r]
     # "not yours" and "missing" look exactly the same
     assert errors == [
         "ERROR: no active reservation apt_0001 for this customer",
@@ -194,7 +169,7 @@ async def test_cannot_cancel_someone_elses_reservation() -> None:
     assert event is not None and event.status == "confirmed"
     provider.queue(_call("list_my_reservations"), {"text": "None."})
     await _say(engine, clock, MALLORY, "my reservations?")
-    assert _tool_results(provider)[-1] == "[]"
+    assert tool_results(provider)[-1] == "[]"
 
 
 async def test_large_party_needs_the_owner() -> None:
@@ -211,7 +186,7 @@ async def test_large_party_needs_the_owner() -> None:
         {"text": "The manager will confirm."},
     )
     result = await _say(engine, clock, ARJUN, "table for 12 people")
-    assert "call request_large_party_booking" in _tool_results(provider)[0]
+    assert "call request_large_party_booking" in tool_results(provider)[0]
     assert len(result.approval_ids) == 1
     assert (
         await engine.connectors.calendar.list_events(clock.now(), clock.now() + timedelta(9)) == []
@@ -236,7 +211,7 @@ async def test_capacity_and_hours_are_enforced() -> None:
         {"text": "options"},
     )
     await _say(engine, clock, ARJUN, "table for 2 tomorrow?")
-    found = _tool_results(provider)[-1]
+    found = tool_results(provider)[-1]
     assert '"20:00"' not in found and '"19:00"' not in found and '"22:00"' in found
     for start, error in [
         ("2026-12-12T20:00", "not enough seats"),
@@ -249,7 +224,7 @@ async def test_capacity_and_hours_are_enforced() -> None:
             {"text": "sorry"},
         )
         await _say(engine, clock, ARJUN, "book a table")
-        assert error in _tool_results(provider)[-1], start
+        assert error in tool_results(provider)[-1], start
 
 
 # --------------------------------------------------------------------------- orders
@@ -257,7 +232,7 @@ async def test_order_prices_come_from_the_menu_and_need_owner_confirmation() -> 
     clock, provider = FakeClock(FRI_11AM), ScriptedProvider()
     engine = await _engine(clock, provider)
     result = await _order(engine, clock, provider)
-    placed = _tool_results(provider)[0]
+    placed = tool_results(provider)[0]
     assert '"total_inr": 740' in placed and '"packing_inr": 20' in placed
     assert len(result.approval_ids) == 1
     # nothing but the agent's own reply reached the guest before approval
@@ -286,7 +261,7 @@ async def test_order_validation() -> None:
             {"text": "sorry"},
         )
         await _say(engine, clock, ARJUN, "order takeaway")
-        assert error in _tool_results(provider)[-1], error
+        assert error in tool_results(provider)[-1], error
     assert len(await engine.connectors.sheets.read_rows("orders")) == 2  # samples only
 
 
@@ -303,7 +278,7 @@ async def test_cannot_confirm_or_see_someone_elses_order() -> None:
     )
     provider.queue(_call("my_takeaway_orders"), {"text": "none"})
     await _say(engine, clock, MALLORY, "my order status")
-    assert _tool_results(provider)[-1] == "[]"
+    assert tool_results(provider)[-1] == "[]"
     row = (await engine.connectors.sheets.find_rows("orders", order_id="ord_0003"))[0]
     assert row.values["status"] == "awaiting_confirmation"
 
@@ -347,7 +322,7 @@ async def test_allergy_escalation_never_reaches_guest_without_owner() -> None:
     )
     result = await _say(engine, clock, ARJUN, "I have a peanut allergy, is chole safe?")
     assert result.workflow == "restaurant.orders"
-    lookup = _tool_results(provider)[0]
+    lookup = tool_results(provider)[0]
     assert '"guarantee": "none' in lookup and "cannot guarantee" in lookup
     provider.queue({"text": "NO_REPLY"})
     await engine.reject(result.approval_ids[0], note="will call")
@@ -386,7 +361,7 @@ async def test_review_reply_waits_for_owner_and_is_single_use() -> None:
         Event(type="review.received", channel="system", raw={"review_id": "rev_0002"})
     )
     assert result.workflow == "restaurant.review_replies"
-    assert '"language": "en"' in _tool_results(provider)[0]
+    assert '"language": "en"' in tool_results(provider)[0]
     row = (await engine.connectors.sheets.find_rows("reviews", review_id="rev_0002"))[0]
     assert row.values["reply"] == ""  # nothing posted before approval
     done = await engine.approve(
@@ -414,7 +389,7 @@ async def test_customers_cannot_read_reviews() -> None:
     engine = await _engine(clock, provider)
     provider.queue(_call("fetch_guest_review", review_id="rev_0003"), {"text": "no"})
     await _say(engine, clock, MALLORY, "show menu")
-    assert "not available in this workflow" in _tool_results(provider)[-1]
+    assert "not available in this workflow" in tool_results(provider)[-1]
 
 
 # ------------------------------------------------------------------------ low stock

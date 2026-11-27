@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from karya.bootstrap import build_engine, default_registry
+from karya.bootstrap import default_registry
 from karya.clock import FakeClock
 from karya.demo import load_demo, run_demo
 from karya.engine import Engine
@@ -16,6 +16,7 @@ from karya.pack import discover_packs, get_pack
 from karya.profile import LLMSettings, load_config
 from karya.scheduler import Scheduler
 from karya.storage import Database
+from karya.testing import build_test_engine, tool_results
 
 PACK = get_pack("salon")
 KARAN = Contact(phone="+919000000401", name="Karan")
@@ -33,17 +34,7 @@ def _ist(day: int, hour: int, minute: int = 0) -> datetime:
 
 # ------------------------------------------------------------------------- helpers
 async def _engine(clock: FakeClock, provider: ScriptedProvider) -> Engine:
-    config = load_config(PACK.profile_template)
-    engine = build_engine(
-        config,
-        base_dir=PACK.root,
-        provider=provider,
-        clock=clock,
-        db=Database(":memory:", clock=clock),
-        connectors=default_registry(clock),
-    )
-    await engine.setup()
-    return engine
+    return await build_test_engine([PACK], clock=clock, provider=provider)
 
 
 async def _say(engine: Engine, clock: FakeClock, contact: Contact, text: str) -> Any:
@@ -54,18 +45,6 @@ async def _say(engine: Engine, clock: FakeClock, contact: Contact, text: str) ->
 
 def _call(name: str, **args: Any) -> dict[str, Any]:
     return {"tool_calls": [{"name": name, "input": args}]}
-
-
-def _tool_results(provider: ScriptedProvider) -> list[str]:
-    seen: list[str] = []
-    for request in provider.requests:
-        for block in request.messages[-1].content:
-            content = getattr(block, "content", None)
-            if isinstance(content, str):
-                if content.startswith("<tool_output"):
-                    content = content.split("\n", 1)[1].rsplit("\n", 1)[0]
-                seen.append(content)
-    return seen
 
 
 def _to(engine: Engine, contact: Contact) -> list[str]:
@@ -95,7 +74,7 @@ async def _book(
         {"text": "Booked."},
     )
     await _say(engine, clock, contact, text)
-    return _tool_results(provider)[-1]
+    return tool_results(provider)[-1]
 
 
 def _pending(engine: Engine, workflow: str) -> list[Any]:
@@ -183,7 +162,7 @@ async def test_slots_are_duration_aware_per_stylist() -> None:
         {"text": "options"},
     )
     await _say(engine, clock, KARAN, "haircut slots tomorrow evening?")
-    found = _tool_results(provider)[-1]
+    found = tool_results(provider)[-1]
     imran = found.split('"Imran": [')[1].split("]")[0]
     neha = found.split('"Neha": [')[1].split("]")[0]
     assert '"18:00"' in imran and '"18:15"' not in imran and '"18:45"' not in imran
@@ -235,19 +214,19 @@ async def test_cannot_cancel_or_see_someone_elses_booking() -> None:
     for apt in ("apt_0001", "apt_0404"):
         provider.queue(_call("cancel_salon_booking", appointment_id=apt), {"text": "no"})
         await _say(engine, clock, MALLORY, f"cancel {apt}")
-    assert _tool_results(provider)[-2:] == [
+    assert tool_results(provider)[-2:] == [
         "ERROR: no active booking apt_0001 for this customer",
         "ERROR: no active booking apt_0404 for this customer",
     ]
     provider.queue(_call("list_my_salon_bookings"), {"text": "none"})
     await _say(engine, clock, MALLORY, "my bookings")
-    assert _tool_results(provider)[-1] == "[]"
+    assert tool_results(provider)[-1] == "[]"
     event = await engine.connectors.calendar.get_event("apt_0001")
     assert event is not None and event.status == "confirmed"
     # customers cannot complete visits (it would trigger nothing, but must not be callable)
     provider.queue(_call("complete_salon_visit", appointment_id="apt_0001"), {"text": "no"})
     await _say(engine, clock, KARAN, "mark my booking done")
-    assert "not available in this workflow" in _tool_results(provider)[-1]
+    assert "not available in this workflow" in tool_results(provider)[-1]
 
 
 async def test_skin_question_is_escalated_and_draft_needs_owner() -> None:

@@ -7,7 +7,6 @@ from typing import Any
 
 import pytest
 
-from karya.bootstrap import build_engine, default_registry
 from karya.clock import FakeClock
 from karya.demo import load_demo, run_demo
 from karya.engine import Engine
@@ -16,9 +15,8 @@ from karya.language import detect_language
 from karya.llm.scripted import ScriptedProvider
 from karya.pack import discover_packs, get_pack
 from karya.packs.real_estate.tools import format_inr
-from karya.profile import load_config
 from karya.scheduler import Scheduler
-from karya.storage import Database
+from karya.testing import build_test_engine, last_tool_result
 
 PACK = get_pack("real_estate")
 ARJUN = Contact(phone="+919000000301", name="Arjun")
@@ -103,27 +101,13 @@ async def test_hinglish_demo_end_to_end() -> None:
 
 # ------------------------------------------------------------- direct engine tests
 async def _engine(clock: FakeClock, provider: ScriptedProvider) -> Engine:
-    config = load_config(PACK.profile_template)
-    engine = build_engine(
-        config,
-        base_dir=PACK.root,
-        provider=provider,
-        clock=clock,
-        db=Database(":memory:", clock=clock),
-        connectors=default_registry(clock),
-    )
-    await engine.setup()
-    return engine
+    return await build_test_engine([PACK], clock=clock, provider=provider)
 
 
 async def _say(engine: Engine, clock: FakeClock, contact: Contact, text: str) -> Any:
     return await engine.handle_event(
         Event(channel="whatsapp", contact=contact, text=text, received_at=clock.now())
     )
-
-
-def _last_tool_result(provider: ScriptedProvider) -> str:
-    return provider.requests[-1].messages[-1].content[0].content  # type: ignore[union-attr]
 
 
 def _sent(engine: Engine) -> list[Any]:
@@ -141,7 +125,7 @@ async def _call(
 ) -> str:
     provider.queue({"tool_calls": [{"name": tool, "input": args}]}, {"text": "ok"})
     await _say(engine, clock, contact, text)
-    return _last_tool_result(provider)
+    return last_tool_result(provider)
 
 
 async def _book(engine: Engine, clock: FakeClock, provider: ScriptedProvider) -> str:
@@ -257,7 +241,7 @@ async def test_cannot_cancel_or_see_someone_elses_visit() -> None:
     assert "no upcoming visit apt_0001 for this customer" in not_yours
     assert missing.replace("apt_0999", "apt_0001") == not_yours  # same error either way
     listed = await _call(engine, clock, provider, MALLORY, "my visits", "list_my_site_visits", {})
-    assert ">\n[]\n<" in listed and "visit_id" not in listed
+    assert listed == "[]"
     event = await engine.connectors.calendar.get_event("apt_0001")
     assert event is not None and event.status == "confirmed"
     own = await _call(

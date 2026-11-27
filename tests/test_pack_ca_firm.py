@@ -21,6 +21,7 @@ from karya.packs.ca_firm import setup
 from karya.profile import WorkflowOverride, load_config
 from karya.scheduler import Scheduler
 from karya.storage import Database
+from karya.testing import build_test_engine, last_tool_result
 
 PACK = get_pack("ca_firm")
 IST = ZoneInfo("Asia/Kolkata")
@@ -94,27 +95,13 @@ async def test_hinglish_demo_end_to_end() -> None:
 
 # ------------------------------------------------------------------ direct engine tests
 async def _engine(clock: FakeClock, provider: ScriptedProvider) -> Engine:
-    config = load_config(PACK.profile_template)
-    engine = build_engine(
-        config,
-        base_dir=PACK.root,
-        provider=provider,
-        clock=clock,
-        db=Database(":memory:", clock=clock),
-        connectors=default_registry(clock),
-    )
-    await engine.setup()
-    return engine
+    return await build_test_engine([PACK], clock=clock, provider=provider)
 
 
 async def _say(engine: Engine, clock: FakeClock, contact: Contact, text: str, **kw: Any) -> Any:
     return await engine.handle_event(
         Event(channel="whatsapp", contact=contact, text=text, received_at=clock.now(), **kw)
     )
-
-
-def _last_tool_result(provider: ScriptedProvider) -> str:
-    return provider.requests[-1].messages[-1].content[0].content  # type: ignore[union-attr]
 
 
 def _sent(engine: Engine, phone: str | None = None) -> list[str]:
@@ -139,7 +126,7 @@ async def test_non_clients_get_nothing(tool: str, message: str) -> None:
     engine = await _engine(clock, provider)
     provider.queue({"tool_calls": [{"name": tool, "input": {}}]}, {"text": "sorry"})
     await _say(engine, clock, STRANGER, message)
-    assert "not registered as a client" in _last_tool_result(provider)
+    assert "not registered as a client" in last_tool_result(provider)
 
 
 async def test_client_only_sees_own_records() -> None:
@@ -150,12 +137,12 @@ async def test_client_only_sees_own_records() -> None:
         {"text": "ok"},
     )
     await _say(engine, clock, IMRAN, "documents?")
-    result = _last_tool_result(provider)
+    result = last_tool_result(provider)
     assert "Sales register" in result and "Form 16" not in result and "C001" not in result
     provider.queue({"tool_calls": [{"name": "ca_my_invoices", "input": {}}]}, {"text": "ok"})
     await _say(engine, clock, IMRAN, "invoice?")
-    assert "INV-2026-011" in _last_tool_result(provider)
-    assert "INV-2026-014" not in _last_tool_result(provider)
+    assert "INV-2026-011" in last_tool_result(provider)
+    assert "INV-2026-014" not in last_tool_result(provider)
 
 
 async def test_cannot_report_payment_on_someone_elses_invoice() -> None:
@@ -253,8 +240,8 @@ async def test_document_submission_records_attachment_and_validates_item() -> No
         {"text": "Which document?"},
     )
     await _say(engine, clock, ROHAN, "uploaded the documents")
-    assert "no checklist item 'Xyz'" in _last_tool_result(provider)
-    assert "Form 16" in _last_tool_result(provider)  # lists the valid items
+    assert "no checklist item 'Xyz'" in last_tool_result(provider)
+    assert "Form 16" in last_tool_result(provider)  # lists the valid items
 
 
 async def test_tax_question_escalates_and_reject_sends_nothing() -> None:

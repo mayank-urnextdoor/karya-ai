@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from karya.bootstrap import build_engine, default_registry
+from karya.bootstrap import build_engine
 from karya.clock import FakeClock
 from karya.demo import DemoError, load_demo, run_demo
 from karya.engine import Engine
@@ -17,6 +17,7 @@ from karya.pack import discover_packs, get_pack
 from karya.profile import load_config
 from karya.scheduler import Scheduler
 from karya.storage import Database
+from karya.testing import build_test_engine, last_tool_result
 
 PACK = get_pack("clinic")
 PRIYA = Contact(phone="+919000000101", name="Priya")
@@ -80,17 +81,7 @@ async def test_demo_fails_if_script_turns_are_unused() -> None:
 
 # ------------------------------------------------------------------ direct engine tests
 async def _engine(clock: FakeClock, provider: ScriptedProvider) -> Engine:
-    config = load_config(PACK.profile_template)
-    engine = build_engine(
-        config,
-        base_dir=PACK.root,
-        provider=provider,
-        clock=clock,
-        db=Database(":memory:", clock=clock),
-        connectors=default_registry(clock),
-    )
-    await engine.setup()
-    return engine
+    return await build_test_engine([PACK], clock=clock, provider=provider)
 
 
 async def _say(engine: Engine, clock: FakeClock, contact: Contact, text: str) -> Any:
@@ -113,10 +104,6 @@ async def _book(
     await _say(engine, clock, PRIYA, "book appointment")
 
 
-def _last_tool_result(provider: ScriptedProvider) -> str:
-    return provider.requests[-1].messages[-1].content[0].content  # type: ignore[union-attr]
-
-
 async def test_cannot_cancel_someone_elses_appointment() -> None:
     clock, provider = FakeClock(MON_10AM), ScriptedProvider()
     engine = await _engine(clock, provider)
@@ -126,7 +113,7 @@ async def test_cannot_cancel_someone_elses_appointment() -> None:
         {"text": "I couldn't find that appointment."},
     )
     await _say(engine, clock, MALLORY, "cancel appointment apt_0001")
-    assert "no active appointment apt_0001" in _last_tool_result(provider)
+    assert "no active appointment apt_0001" in last_tool_result(provider)
     event = await engine.connectors.calendar.get_event("apt_0001")
     assert event is not None and event.status == "confirmed"
 
@@ -150,7 +137,7 @@ async def test_booking_rejects_closed_day_clash_and_past() -> None:
             {"text": "sorry"},
         )
         await _say(engine, clock, PRIYA, "book appointment")
-        assert error in _last_tool_result(provider), start
+        assert error in last_tool_result(provider), start
 
 
 async def test_find_free_slots_on_closed_day() -> None:
@@ -161,7 +148,7 @@ async def test_find_free_slots_on_closed_day() -> None:
         {"text": "We are closed on Sunday."},
     )
     await _say(engine, clock, PRIYA, "slots on sunday?")
-    assert '"open": false' in _last_tool_result(provider)
+    assert '"open": false' in last_tool_result(provider)
 
 
 async def test_reminders_are_sent_once_per_appointment() -> None:

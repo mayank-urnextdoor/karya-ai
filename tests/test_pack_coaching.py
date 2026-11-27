@@ -28,6 +28,7 @@ from karya.packs.coaching.tools import (
 from karya.profile import load_config
 from karya.scheduler import Scheduler
 from karya.storage import Database
+from karya.testing import build_test_engine, last_tool_result
 from karya.tools import ToolError
 
 PACK = get_pack("coaching")
@@ -50,27 +51,13 @@ def ist(day: int, hour: int, minute: int = 0) -> datetime:
 
 # ------------------------------------------------------------------------ helpers
 async def _engine(clock: FakeClock, provider: ScriptedProvider) -> Engine:
-    config = load_config(PACK.profile_template)
-    engine = build_engine(
-        config,
-        base_dir=PACK.root,
-        provider=provider,
-        clock=clock,
-        db=Database(":memory:", clock=clock),
-        connectors=default_registry(clock),
-    )
-    await engine.setup()
-    return engine
+    return await build_test_engine([PACK], clock=clock, provider=provider)
 
 
 async def _say(engine: Engine, clock: FakeClock, contact: Contact, text: str) -> Any:
     return await engine.handle_event(
         Event(channel="whatsapp", contact=contact, text=text, received_at=clock.now())
     )
-
-
-def _last_tool_result(provider: ScriptedProvider) -> str:
-    return provider.requests[-1].messages[-1].content[0].content  # type: ignore[union-attr]
 
 
 def _sent(engine: Engine, phone: str | None = None) -> list[str]:
@@ -93,7 +80,7 @@ async def _call(
 ) -> str:
     provider.queue({"tool_calls": [{"name": tool, "input": args}]}, {"text": "ok"})
     await _say(engine, clock, contact, text)
-    return _last_tool_result(provider)
+    return last_tool_result(provider)
 
 
 async def _set_row(engine: Engine, sheet: str, key: str, value: str, **changes: str) -> None:

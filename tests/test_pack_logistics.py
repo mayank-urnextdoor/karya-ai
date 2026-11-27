@@ -18,6 +18,7 @@ from karya.packs.logistics import setup
 from karya.profile import load_config
 from karya.scheduler import Scheduler
 from karya.storage import Database
+from karya.testing import build_test_engine, last_tool_result
 
 PACK = get_pack("logistics")
 NEHA = Contact(phone="+919000000501", name="Neha Joshi")  # receiver of SL10001
@@ -33,17 +34,7 @@ def ist(day: int, hour: int, minute: int = 0) -> datetime:
 
 
 async def _engine(clock: FakeClock, provider: ScriptedProvider) -> Engine:
-    config = load_config(PACK.profile_template)
-    engine = build_engine(
-        config,
-        base_dir=PACK.root,
-        provider=provider,
-        clock=clock,
-        db=Database(":memory:", clock=clock),
-        connectors=default_registry(clock),
-    )
-    await engine.setup()
-    return engine
+    return await build_test_engine([PACK], clock=clock, provider=provider)
 
 
 async def _say(
@@ -77,10 +68,6 @@ def _sent(engine: Engine, contact: Contact) -> list[str]:
 
 def _owner(engine: Engine) -> list[str]:
     return _sent(engine, engine.profile.owner)
-
-
-def _last_tool_result(provider: ScriptedProvider) -> str:
-    return provider.requests[-1].messages[-1].content[0].content  # type: ignore[union-attr]
 
 
 async def _shipment(engine: Engine, awb: str) -> dict[str, str]:
@@ -154,13 +141,13 @@ async def test_only_sender_or_receiver_can_track() -> None:
     engine = await _engine(clock, provider)
     _call(provider, "track_shipment", awb="SL10001")
     await _say(engine, clock, MALLORY, "track SL10001")
-    assert "no shipment SL10001 linked to this phone number" in _last_tool_result(provider)
+    assert "no shipment SL10001 linked to this phone number" in last_tool_result(provider)
     _call(provider, "track_shipment", awb="SL99999")  # missing: same error
     await _say(engine, clock, MALLORY, "track SL99999")
-    assert "no shipment SL99999 linked to this phone number" in _last_tool_result(provider)
+    assert "no shipment SL99999 linked to this phone number" in last_tool_result(provider)
     _call(provider, "track_shipment", awb="SL10001")
     await _say(engine, clock, SENDER, "track SL10001")
-    result = _last_tool_result(provider)
+    result = last_tool_result(provider)
     assert '"your_role": "sender"' in result and "+91900000050" not in result
 
 
@@ -177,7 +164,7 @@ async def test_only_the_receiver_can_reschedule() -> None:
             slot="10:00-13:00",
         )
         await _say(engine, clock, who, "reschedule SL10001")
-        assert "no shipment SL10001 linked" in _last_tool_result(provider)
+        assert "no shipment SL10001 linked" in last_tool_result(provider)
     assert (await _shipment(engine, "SL10001"))["status"] == "delivery_failed"
 
 
@@ -194,7 +181,7 @@ async def test_reschedule_validation() -> None:
     for day, slot, error in cases:
         _call(provider, "logistics_reschedule_delivery", awb="SL10001", day=day, slot=slot)
         await _say(engine, clock, NEHA, "reschedule please")
-        assert error in _last_tool_result(provider), (day, slot)
+        assert error in last_tool_result(provider), (day, slot)
     clock.set(ist(10, 10, 0))  # Thursday: Sunday is within the window but closed
     _call(
         provider,
@@ -204,7 +191,7 @@ async def test_reschedule_validation() -> None:
         slot="10:00-13:00",
     )
     await _say(engine, clock, NEHA, "reschedule please")
-    assert "no deliveries on Sunday" in _last_tool_result(provider)
+    assert "no deliveries on Sunday" in last_tool_result(provider)
     clock.set(MON_10AM)
     _call(
         provider,
@@ -214,10 +201,10 @@ async def test_reschedule_validation() -> None:
         slot="10:00-13:00",
     )
     await _say(engine, clock, NEHA, "reschedule SL10002")
-    assert "is 'delivered' and cannot be rescheduled" in _last_tool_result(provider)
+    assert "is 'delivered' and cannot be rescheduled" in last_tool_result(provider)
     _call(provider, "logistics_delivery_slots", day="2026-12-07")
     await _say(engine, clock, NEHA, "slot today?")
-    assert '"slots": ["14:00-17:00", "17:00-20:00"]' in _last_tool_result(provider)
+    assert '"slots": ["14:00-17:00", "17:00-20:00"]' in last_tool_result(provider)
 
 
 async def test_reschedule_updates_sheet_and_notifies_owner() -> None:

@@ -9,16 +9,14 @@ from typing import Any
 import pytest
 
 from karya.approvals import ApprovalPolicy
-from karya.bootstrap import build_engine, default_registry
 from karya.clock import FakeClock
 from karya.demo import load_demo, run_demo
 from karya.engine import ApprovalError, Engine
 from karya.events import Contact, Event
 from karya.llm.scripted import ScriptedProvider
 from karya.pack import discover_packs, get_pack
-from karya.profile import load_config
 from karya.scheduler import Scheduler
-from karya.storage import Database
+from karya.testing import build_test_engine, last_tool_result
 
 PACK = get_pack("retail")
 NEHA = Contact(phone="+919000000401", name="Neha")
@@ -92,27 +90,13 @@ async def test_hinglish_demo_end_to_end() -> None:
 
 # ------------------------------------------------------------- direct engine tests
 async def _engine(clock: FakeClock, provider: ScriptedProvider) -> Engine:
-    config = load_config(PACK.profile_template)
-    engine = build_engine(
-        config,
-        base_dir=PACK.root,
-        provider=provider,
-        clock=clock,
-        db=Database(":memory:", clock=clock),
-        connectors=default_registry(clock),
-    )
-    await engine.setup()
-    return engine
+    return await build_test_engine([PACK], clock=clock, provider=provider)
 
 
 async def _say(engine: Engine, clock: FakeClock, contact: Contact, text: str) -> Any:
     return await engine.handle_event(
         Event(channel="whatsapp", contact=contact, text=text, received_at=clock.now())
     )
-
-
-def _last_tool_result(provider: ScriptedProvider) -> str:
-    return provider.requests[-1].messages[-1].content[0].content  # type: ignore[union-attr]
 
 
 def _sent(engine: Engine) -> list[Any]:
@@ -137,7 +121,7 @@ async def _call(
 ) -> Called:
     provider.queue({"tool_calls": [{"name": tool, "input": args}]}, {"text": "ok"})
     result = await _say(engine, clock, contact, text)
-    return Called(result.workflow, list(result.approval_ids), _last_tool_result(provider))
+    return Called(result.workflow, list(result.approval_ids), last_tool_result(provider))
 
 
 async def test_order_status_not_yours_equals_missing() -> None:
@@ -174,7 +158,7 @@ async def test_order_status_not_yours_equals_missing() -> None:
     assert other.tool_result == "ERROR: no order ORD-1042 for this phone number"
     assert missing.tool_result.replace("ORD-9999", "ORD-1042") == other.tool_result
     mine = await _call(engine, clock, provider, MALLORY, "my orders", "list_my_retail_orders", {})
-    assert ">\n[]\n<" in mine.tool_result and "order_id" not in mine.tool_result
+    assert mine.tool_result == "[]"
 
 
 async def test_refund_for_someone_elses_order_is_refused_before_owner_sees_it() -> None:
