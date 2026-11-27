@@ -1,0 +1,9 @@
+item,unit,on_hand,reorder_level,supplier
+Paneer,kg,3,5,Sample Dairy Co.
+Butter,kg,6,4,Sample Dairy Co.
+Basmati rice,kg,40,15,Sample Grains
+Chicken (boneless),kg,4,8,Sample Meats
+Maida,kg,25,10,Sample Grains
+Cooking oil,litre,12,10,Sample Traders
+Takeaway containers (500 ml),pcs,80,150,Sample Packaging
+Onions,kg,30,20,Sample Vegetables

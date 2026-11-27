@@ -1,0 +1,103 @@
+title: "Restaurant demo (English): table, allergy question, takeaway, stock alert, review reply"
+description: >
+  A guest books a table for four, asks whether a dish is safe for a nut allergy (the
+  agent quotes the owner's allergen list, makes no promise and escalates), then orders
+  takeaway; the owner confirms the order and the guest gets the confirmation. Next
+  morning the owner gets the low-stock list. After dinner the guest's WhatsApp feedback
+  gets a drafted reply; the owner approves it after 22:00, so it is held for quiet hours
+  and delivered the next morning.
+start: "2026-12-11T11:00:00+05:30"
+channel: whatsapp
+customer: {name: Arjun, phone: "+919000000301"}
+steps:
+  - say: "Hi! Do you have a table for 4 tomorrow at 8 pm?"
+    model:
+      - tool_calls:
+          - name: find_tables
+            input: {day: "2026-12-12", party_size: 4, part_of_day: dinner}
+      - text: >-
+          Hello! Yes, tomorrow (Saturday 12 Dec) we can seat 4 at 8:00 PM. Other dinner
+          times free: 7:00, 7:30, 8:30, 9:00, 9:30 and 10:00 PM. Shall I book 8:00 PM, and
+          under what name?
+
+  - say: "8 pm works. Name is Arjun Mehta."
+    model:
+      - tool_calls:
+          - name: reserve_table
+            input: {start: "2026-12-12T20:00", party_size: 4, guest_name: Arjun Mehta}
+      - text: >-
+          Done! Table for 4 under Arjun Mehta on Saturday 12 Dec at 8:00 PM. We hold
+          tables for 15 minutes; please cancel at least 2 hours ahead if plans change.
+
+  - say: "Can I also order takeaway for lunch today? Does the paneer butter masala have nuts? My son is allergic to nuts."
+    model:
+      - tool_calls:
+          - name: menu_lookup
+            input: {query: paneer butter masala}
+      - tool_calls:
+          - name: escalate_to_owner
+            input:
+              category: other
+              summary: "Arjun Mehta: son has a nut allergy, asks about Paneer Butter Masala (menu lists dairy, nuts) for takeaway today."
+              draft_reply: "Hi Arjun, this is the manager at Rasoi Junction. I've seen your question about your son's nut allergy and will reply here in a few minutes."
+      - text: >-
+          Our menu lists Paneer Butter Masala as containing dairy and nuts, so please
+          avoid it. Our kitchen also handles nuts, so I can't promise any dish is free from
+          traces. I've asked the manager to talk to you about your son's allergy before
+          you order.
+
+  - at: "2026-12-11T11:08:00+05:30"
+    approve: latest
+    edit:
+      draft_reply: >-
+        Hi Arjun, manager here. Dal Makhani and Butter Naan have no nuts in the recipe,
+        but we use nuts in the same kitchen, so we can't rule out traces. If his allergy
+        is severe, please don't rely on us for it. Happy to help with the order.
+    note: "Manager replied herself"
+    model:
+      - text: NO_REPLY
+
+  - say: "Thanks. Then 2 Dal Makhani and 4 Butter Naan for pickup at 1:30 pm today please, name Arjun."
+    model:
+      - tool_calls:
+          - name: place_takeaway_order
+            input:
+              lines:
+                - {item: Dal Makhani, qty: 2}
+                - {item: Butter Naan, qty: 4}
+              pickup_time: "2026-12-11T13:30"
+              customer_name: Arjun Mehta
+      - tool_calls:
+          - name: confirm_takeaway_order
+            input: {order_id: ord_0003}
+      - text: >-
+          Got it: 2 Dal Makhani and 4 Butter Naan, Rs 740 including Rs 20 packing, pickup
+          today at 1:30 PM. The restaurant will confirm on WhatsApp in a few minutes.
+
+  - at: "2026-12-11T11:15:00+05:30"
+    approve: latest
+    model:
+      - text: NO_REPLY
+
+  - at: "2026-12-12T09:30:00+05:30"
+
+  - at: "2026-12-12T22:06:00+05:30"
+    emit: {type: review.received, raw: {review_id: rev_0004}}
+    model:
+      - tool_calls:
+          - name: fetch_guest_review
+            input: {review_id: rev_0004}
+      - tool_calls:
+          - name: post_guest_review_reply
+            input:
+              review_id: rev_0004
+              reply: >-
+                Thank you, Arjun! We're glad you enjoyed the dal makhani. We're sorry you
+                waited for your table despite booking; that shouldn't happen and we've
+                shared it with the floor team. Hope to see you again soon.
+      - text: "Owner note: 3-star WhatsApp feedback about a table delay; apology drafted."
+
+  - at: "2026-12-12T22:15:00+05:30"
+    approve: latest
+
+  - at: "2026-12-13T09:30:00+05:30"

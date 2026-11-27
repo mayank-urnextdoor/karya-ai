@@ -1,0 +1,70 @@
+title: "Salon demo (Hinglish): rebooking nudge, booking with a stylist, hair-fall question, opt-out"
+description: >
+  An opted-in customer whose hair spa is due gets an owner-approved rebooking nudge in
+  Hinglish (her stored preference). She books with her usual stylist in Hinglish, asks
+  about hair fall (escalated, no advice), gets the automatic reminder in Hinglish, and
+  after her visit opts out with "band karo", so the owner-approved review request is
+  blocked.
+start: "2026-12-08T10:50:00+05:30"
+channel: whatsapp
+customer: {name: Pooja, phone: "+919000000451"}
+steps:
+  - at: "2026-12-08T11:00:00+05:30"
+
+  - at: "2026-12-08T11:05:00+05:30"
+    approve: 1
+
+  - say: "Haan ji, parso shaam 5 baje Neha didi ke saath hair spa ho jayega?"
+    model:
+      - tool_calls:
+          - name: find_salon_slots
+            input: {day: "2026-12-10", service: "Hair spa", stylist: Neha, part_of_day: evening}
+      - text: >-
+          Ji haan! Parso Thursday 10 Dec ko Neha didi shaam 5:00 baje free hain (5:15,
+          5:30 aur 5:45 bhi khali hain). Hair spa Rs 1200 ka hai, lagbhag 1 ghanta.
+          5 baje confirm kar doon?
+
+  - say: "Haan confirm kar do, naam Pooja Sharma"
+    model:
+      - tool_calls:
+          - name: book_salon_appointment
+            input:
+              start: "2026-12-10T17:00"
+              service: "Hair spa"
+              stylist: Neha
+              customer_name: Pooja Sharma
+      - text: >-
+          Ho gaya ji! Pooja Sharma ka hair spa Neha didi ke saath Thursday 10 Dec, shaam
+          5 baje book hai. Badalna ho to 3 ghante pehle bata dijiye.
+
+  - say: "Aur mere baal bahut jhad rahe hain, koi treatment ya oil batao na?"
+    model:
+      - tool_calls:
+          - name: escalate_to_owner
+            input:
+              category: medical
+              summary: "Pooja Sharma (hair spa Thu 17:00 with Neha): hair fall, asks for a treatment or oil."
+              draft_reply: "Pooja ji, aapka message humari senior stylist ne dekh liya hai, woh yahin reply karengi. Hair fall ke liye dermatologist se milna sabse sahi rahega."
+      - text: >-
+          Pooja ji, hair fall ke liye main koi treatment ya oil suggest nahi kar sakti.
+          Maine aapka sawaal senior stylist ko bhej diya hai, woh yahin reply karengi.
+          Zyada baal jhad rahe hon to dermatologist ko zaroor dikhayiye.
+
+  - at: "2026-12-08T11:30:00+05:30"
+    approve: latest
+    edit:
+      draft_reply: >-
+        Pooja ji, Neha here. Hum treatment suggest nahi karte; hair fall ke liye
+        dermatologist ko dikhana best rahega. Thursday ko spa mein hum mild products hi
+        use karenge.
+
+  - at: "2026-12-09T18:00:00+05:30"
+
+  - at: "2026-12-10T18:10:00+05:30"
+    emit: {type: visit.completed, raw: {appointment_id: apt_0001}}
+
+  - at: "2026-12-10T18:15:00+05:30"
+    say: "band karo"
+
+  - at: "2026-12-10T18:20:00+05:30"
+    approve: latest

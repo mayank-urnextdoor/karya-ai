@@ -1,0 +1,74 @@
+title: "Salon demo (English): booking, a scalp question, rebooking nudges, reminder, review"
+description: >
+  A customer books a haircut and beard trim with a stylist (45-minute slots), then asks
+  about dandruff; the assistant gives no treatment advice and escalates. The 11:00
+  rebooking job proposes nudges only to opted-in customers whose service is due; the owner
+  approves one at 21:30 (held for quiet hours, delivered in the customer's Hinglish the
+  next morning) and rejects the other. The pre-approved day-before reminder goes out at
+  18:00, and after the visit the owner approves a review request.
+start: "2026-12-08T10:30:00+05:30"
+channel: whatsapp
+customer: {name: Karan, phone: "+919000000401"}
+steps:
+  - say: "Hi, how much is a haircut and beard trim? Can I come tomorrow evening?"
+    model:
+      - tool_calls:
+          - name: find_salon_slots
+            input: {day: "2026-12-09", service: "Haircut + beard trim", part_of_day: evening}
+      - text: >-
+          Hi! Haircut + beard trim is Rs 350 and takes about 45 minutes. Tomorrow
+          (Wednesday 9 Dec) evening Imran is free at 5:00, 5:15, 5:30, 5:45, 6:00, 6:15,
+          6:30 and 6:45 PM. Which time suits you, and what name should I book under?
+
+  - say: "6:30 with Imran please. Name is Karan Malhotra."
+    model:
+      - tool_calls:
+          - name: book_salon_appointment
+            input:
+              start: "2026-12-09T18:30"
+              service: "Haircut + beard trim"
+              stylist: Imran
+              customer_name: Karan Malhotra
+      - text: >-
+          Booked! Haircut + beard trim with Imran on Wednesday 9 Dec at 6:30 PM for Karan
+          Malhotra. If you need to change it, please tell us at least 3 hours before.
+
+  - say: "Also I've had a lot of dandruff and an itchy scalp lately. Which treatment should I take?"
+    model:
+      - tool_calls:
+          - name: escalate_to_owner
+            input:
+              category: medical
+              summary: "Karan Malhotra (booked Wed 18:30 with Imran): dandruff and itchy scalp, asks which treatment to take."
+              draft_reply: "Hi Karan, our senior stylist has seen your message and will reply here. For an itchy scalp that keeps coming back, a dermatologist is the right person to check it."
+      - text: >-
+          I'm not able to advise on scalp conditions, sorry. I've passed your question to
+          our senior stylist, who will reply here. If the itching is persistent, a
+          dermatologist is the best person to check it.
+
+  - at: "2026-12-08T10:45:00+05:30"
+    approve: latest
+    edit:
+      draft_reply: >-
+        Hi Karan, Imran here. We can't advise on treatment for an itchy scalp; please see
+        a dermatologist if it continues. On Wednesday we'll use a mild shampoo for your
+        wash, and you can tell us if anything feels uncomfortable.
+    note: "Owner reworded"
+
+  - at: "2026-12-08T11:00:00+05:30"
+
+  - at: "2026-12-08T18:00:00+05:30"
+
+  - at: "2026-12-08T21:30:00+05:30"
+    approve: 2
+
+  - reject: 3
+    note: "Rohit moved to Pune"
+
+  - at: "2026-12-09T09:00:00+05:30"
+
+  - at: "2026-12-09T19:20:00+05:30"
+    emit: {type: visit.completed, raw: {appointment_id: apt_0001}}
+
+  - at: "2026-12-09T19:25:00+05:30"
+    approve: latest

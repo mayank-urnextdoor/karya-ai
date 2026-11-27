@@ -1,0 +1,89 @@
+title: "Restaurant demo (Hinglish): large party, menu, parcel order, feedback, opt-out"
+description: >
+  A guest asks in Hinglish for a birthday table for 12, which waits for the manager's
+  OK. She asks about veg starters and orders a parcel; the owner confirms and the
+  confirmation goes out in Hinglish. Next evening her WhatsApp feedback gets a drafted
+  reply, but she opts out with "band karo" before the owner approves, so nothing is sent.
+start: "2026-12-11T17:00:00+05:30"
+channel: whatsapp
+customer: {name: Simran, phone: "+919000000302"}
+steps:
+  - say: "Hi, kal raat 8 baje 12 logon ke liye table mil jayega? Birthday party hai"
+    model:
+      - tool_calls:
+          - name: find_tables
+            input: {day: "2026-12-12", party_size: 12, part_of_day: dinner}
+      - tool_calls:
+          - name: request_large_party_booking
+            input:
+              start: "2026-12-12T20:00"
+              party_size: 12
+              guest_name: Simran Kaur
+              occasion: birthday
+      - text: >-
+          Ji zaroor! Kal Saturday 12 Dec raat 8 baje 12 logon ke liye jagah hai. 8 se zyada
+          guests ki booking manager confirm karte hain, maine unhe bhej diya hai. Thodi der
+          mein yahin confirm ho jayega.
+
+  - at: "2026-12-11T17:20:00+05:30"
+    approve: latest
+    model:
+      - text: >-
+          Simran ji, aapki birthday table confirm ho gayi hai: 12 log, Saturday 12 Dec,
+          raat 8 baje. Table 15 minute tak hold rehti hai. Kuch aur chahiye to batayiye!
+
+  - say: "Thank you! Veg starters mein kya kya hai aur kitne ka hai?"
+    model:
+      - tool_calls:
+          - name: menu_lookup
+            input: {query: starters, veg_only: true}
+      - text: >-
+          Veg starters: Paneer Tikka Rs 260 aur Veg Manchurian Rs 220. Menu ke hisaab se
+          Paneer Tikka mein dairy hai, aur Manchurian mein gluten aur soy.
+
+  - say: "2 Paneer Tikka aur 1 Veg Manchurian parcel kar do, 7:30 baje pickup, naam Simran"
+    model:
+      - tool_calls:
+          - name: place_takeaway_order
+            input:
+              lines:
+                - {item: Paneer Tikka, qty: 2}
+                - {item: Veg Manchurian, qty: 1}
+              pickup_time: "2026-12-11T19:30"
+              customer_name: Simran Kaur
+      - tool_calls:
+          - name: confirm_takeaway_order
+            input: {order_id: ord_0003}
+      - text: >-
+          Theek hai ji: 2 Paneer Tikka + 1 Veg Manchurian, total Rs 760 (Rs 20 packing
+          ke saath), pickup aaj 7:30 baje. Restaurant thodi der mein WhatsApp pe confirm
+          karega.
+
+  - at: "2026-12-11T17:40:00+05:30"
+    approve: latest
+    model:
+      - text: NO_REPLY
+
+  - at: "2026-12-12T09:30:00+05:30"
+
+  - at: "2026-12-12T21:25:00+05:30"
+    emit: {type: review.received, raw: {review_id: rev_0003}}
+    model:
+      - tool_calls:
+          - name: fetch_guest_review
+            input: {review_id: rev_0003}
+      - tool_calls:
+          - name: post_guest_review_reply
+            input:
+              review_id: rev_0003
+              reply: >-
+                Bahut shukriya Simran ji! Aapko khana pasand aaya, yeh sunke accha laga.
+                Paneer tikka ki mirch wala feedback kitchen tak pahuncha diya hai; agli
+                baar order karte waqt "kam mirch" bata dijiye.
+      - text: "Owner note: 4-star Hinglish feedback, asks for less spice; thank-you drafted."
+
+  - at: "2026-12-12T21:40:00+05:30"
+    say: "band karo"
+
+  - at: "2026-12-12T21:45:00+05:30"
+    approve: latest
