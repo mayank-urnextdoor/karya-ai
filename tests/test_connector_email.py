@@ -1,0 +1,412 @@
+"""IMAP/SMTP email connector: parsing, quote stripping, threading, polling, sending.
+
+Offline: IMAP is a scripted in-memory fake; SMTP is a local ``aiosmtpd`` server when
+installed, plus a fake ``smtplib`` object for retry and STARTTLS checks.
+"""
+
+from __future__ import annotations
+
+import email
+import email.policy
+import smtplib
+import socket
+from collections.abc import Iterator
+from email.message import EmailMessage
+from typing import Any
+
+import pytest
+
+from karya.clock import FakeClock
+from karya.connectors.base import OutboundMessage
+from karya.connectors.email_imap import (
+    EmailConfigError,
+    EmailSettings,
+    ImapSmtpConnector,
+    _default_smtp,
+    extract_text,
+    parse_email,
+    strip_quoted,
+)
+from karya.events import Contact, Event
+from karya.storage import Database
+
+BUSINESS = "frontdesk@clinic.example"
+CUSTOMER = Contact(email="priya@example.com", name="Priya")
+
+
+def settings(**overrides: Any) -> EmailSettings:
+    values: dict[str, Any] = {
+        "imap_host": "imap.example",
+        "smtp_host": "127.0.0.1",
+        "smtp_security": "none",
+        "username": BUSINESS,
+        "password": "app-password",
+        "from_address": BUSINESS,
+        "from_name": "Sharma Clinic",
+        "poll_seconds": 0,
+        "backoff_base": 0,
+    }
+    values.update(overrides)
+    return EmailSettings.model_validate(values)
+
+
+def raw_mail(
+    *,
+    body: str = "Can I book for tomorrow?",
+    subject: str = "Appointment",
+    message_id: str = "<m1@example.com>",
+    sender: str = "Priya <priya@example.com>",
+    headers: dict[str, str] | None = None,
+    html: str | None = None,
+) -> bytes:
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = BUSINESS
+    msg["Subject"] = subject
+    msg["Message-ID"] = message_id
+    msg["Date"] = "Mon, 07 Dec 2026 10:00:00 +0530"
+    for key, value in (headers or {}).items():
+        msg[key] = value
+    msg.set_content(body)
+    if html is not None:
+        msg.add_alternative(html, subtype="html")
+    return msg.as_bytes()
+
+
+class FakeIMAP:
+    """Just enough of ``imaplib.IMAP4`` for the connector (UID SEARCH/FETCH/STORE)."""
+
+    def __init__(self, mailbox: dict[bytes, bytes]) -> None:
+        self.mailbox = mailbox
+        self.seen: set[bytes] = set()
+        self.log: list[tuple[Any, ...]] = []
+
+    def __call__(self, _: EmailSettings) -> FakeIMAP:
+        return self
+
+    def login(self, user: str, password: str) -> tuple[str, list[bytes]]:
+        self.log.append(("login", user))
+        return "OK", [b"logged in"]
+
+    def select(self, mailbox: str) -> tuple[str, list[bytes]]:
+        self.log.append(("select", mailbox))
+        return "OK", [str(len(self.mailbox)).encode()]
+
+    def uid(self, command: str, *args: str) -> tuple[str, list[Any]]:
+        self.log.append(("uid", command, *args))
+        if command == "SEARCH":
+            unseen = [u for u in sorted(self.mailbox) if u not in self.seen]
+            return "OK", [b" ".join(unseen)]
+        if command == "FETCH":
+            uid = args[0].encode()
+            assert "PEEK" in args[1], "must not mark seen on fetch"
+            return "OK", [(b"1 (UID " + uid + b" BODY[] {n}", self.mailbox[uid]), b")"]
+        if command == "STORE":
+            assert args[1:] == ("+FLAGS", "(\\Seen)")
+            self.seen.update(u.encode() for u in args[0].split(","))
+            return "OK", []
+        raise AssertionError(command)
+
+    def logout(self) -> tuple[str, list[bytes]]:
+        return "BYE", []
+
+
+class Sink:
+    def __init__(self) -> None:
+        self.events: list[Event] = []
+
+    async def __call__(self, event: Event) -> None:
+        self.events.append(event)
+
+
+# ------------------------------------------------------------------------- parsing
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("Yes, 10:20 works.\n\n> On Mon you wrote:\n> slots?", "Yes, 10:20 works."),
+        (
+            "Thanks!\n\nOn Mon, 7 Dec 2026 at 10:00, Sharma Clinic <frontdesk@clinic.example>"
+            " wrote:\n> Your slot is confirmed.",
+            "Thanks!",
+        ),
+        (
+            "See you then\n\nOn Mon, 7 Dec 2026 at 10:00, Sharma Clinic\n"
+            "<frontdesk@clinic.example> wrote:\n\nold text",
+            "See you then",
+        ),
+        ("Cancel please\n-----Original Message-----\nFrom: x\nold", "Cancel please"),
+        (
+            "Running late\n\nFrom: Sharma Clinic <frontdesk@clinic.example>\n"
+            "Sent: Monday\nTo: me\nSubject: Re: slot\n\nold",
+            "Running late",
+        ),
+        ("Booked, thanks\n-- \nPriya S\n+91 90000 00101", "Booked, thanks"),
+        ("Ok\n\nSent from my iPhone", "Ok"),
+        ("No quotes here.\nSecond line.", "No quotes here.\nSecond line."),
+    ],
+)
+def test_strip_quoted(body: str, expected: str) -> None:
+    assert strip_quoted(body) == expected
+
+
+def test_extract_text_prefers_plain_and_converts_html() -> None:
+    both = email.message_from_bytes(
+        raw_mail(body="plain wins", html="<p>html</p>"), policy=email.policy.default
+    )
+    assert extract_text(both).strip() == "plain wins"
+
+    html_only = EmailMessage()
+    html_only["From"] = "a@b.c"
+    html_only.set_content(
+        "<html><head><style>p{}</style></head><body><p>Hi &amp; hello</p>"
+        "<div class='gmail_quote'>old quoted</div><blockquote>older</blockquote></body></html>",
+        subtype="html",
+    )
+    text = extract_text(html_only)
+    assert "Hi & hello" in text
+    assert "quoted" not in text and "older" not in text and "p{}" not in text
+
+
+def test_parse_email_threading_and_automation_flags() -> None:
+    reply = parse_email(
+        raw_mail(
+            message_id="<m3@example.com>",
+            subject="Re: Appointment",
+            headers={
+                "In-Reply-To": "<out2@clinic.example>",
+                "References": "<m1@example.com> <out2@clinic.example>",
+            },
+        )
+    )
+    assert reply.sender == "priya@example.com"
+    assert reply.sender_name == "Priya"
+    assert reply.references == ["<m1@example.com>", "<out2@clinic.example>"]
+    assert reply.in_reply_to == "<out2@clinic.example>"
+    assert reply.root_id == "<m1@example.com>"
+    assert not reply.automated
+
+    only_irt = parse_email(raw_mail(headers={"In-Reply-To": "<root@x>"}))
+    assert only_irt.root_id == "<root@x>"
+    assert parse_email(raw_mail()).root_id == "<m1@example.com>"
+    assert parse_email(raw_mail(headers={"Auto-Submitted": "auto-replied"})).automated
+    assert parse_email(raw_mail(headers={"Precedence": "bulk"})).automated
+    assert parse_email(raw_mail(sender="MAILER-DAEMON@mx.example")).automated
+
+
+# ------------------------------------------------------------------------- polling
+async def test_poll_dispatches_unseen_marks_seen_and_skips_robots(db: Database) -> None:
+    imap = FakeIMAP(
+        {
+            b"1": raw_mail(),
+            b"2": raw_mail(
+                message_id="<auto@x>",
+                sender="Bot <bot@example.com>",
+                headers={"Auto-Submitted": "auto-replied"},
+                body="I am out of office",
+            ),
+            b"3": raw_mail(message_id="<own@clinic.example>", sender=BUSINESS, body="loop"),
+            b"4": raw_mail(
+                message_id="<m2@example.com>",
+                subject="Re: Appointment",
+                headers={"In-Reply-To": "<m1@example.com>", "References": "<m1@example.com>"},
+                body="Also, is parking available?\n\n> Can I book for tomorrow?",
+            ),
+        }
+    )
+    connector = ImapSmtpConnector(settings(), db=db, imap_factory=imap)
+    sink = Sink()
+    await connector.start(sink)
+    assert await connector.poll_once() == 2
+    assert imap.seen == {b"1", b"2", b"3", b"4"}
+    first, second = sink.events
+    assert first.channel == "email"
+    assert first.contact == CUSTOMER
+    assert first.text == "Can I book for tomorrow?"
+    assert first.thread_id == "email:<m1@example.com>"
+    assert second.thread_id == first.thread_id
+    assert second.text == "Also, is parking available?"
+    assert second.raw["in_reply_to"] == "<m1@example.com>"
+    assert await connector.poll_once() == 0
+
+    # A message redelivered as unseen (e.g. flag reset) is not dispatched twice.
+    imap.seen.discard(b"1")
+    restarted = ImapSmtpConnector(settings(), db=db, imap_factory=imap)
+    await restarted.start(sink)
+    assert await restarted.poll_once() == 0
+    assert len(sink.events) == 2
+
+
+# ------------------------------------------------------------------------- sending
+class RecordingSMTP:
+    """Stands in for ``smtplib.SMTP``; scripted failures then success."""
+
+    def __init__(self, failures: list[Exception] | None = None) -> None:
+        self.failures = list(failures or [])
+        self.sent: list[EmailMessage] = []
+        self.calls: list[str] = []
+
+    def __call__(self, _: EmailSettings) -> RecordingSMTP:
+        return self
+
+    def login(self, user: str, password: str) -> None:
+        self.calls.append(f"login:{user}")
+
+    def send_message(self, msg: EmailMessage, from_addr: str, to_addrs: list[str]) -> None:
+        if self.failures:
+            raise self.failures.pop(0)
+        self.calls.append(f"send:{from_addr}->{','.join(to_addrs)}")
+        self.sent.append(msg)
+
+    def quit(self) -> None:
+        self.calls.append("quit")
+
+
+async def test_reply_carries_threading_headers(db: Database, clock: FakeClock) -> None:
+    imap = FakeIMAP({b"1": raw_mail()})
+    smtp = RecordingSMTP()
+    connector = ImapSmtpConnector(
+        settings(), db=db, clock=clock, imap_factory=imap, smtp_factory=smtp
+    )
+    sink = Sink()
+    await connector.start(sink)
+    await connector.poll_once()
+    thread = sink.events[0].thread_id
+    first = await connector.send(CUSTOMER, OutboundMessage(text="Yes, 10:20.", thread_id=thread))
+    second = await connector.send(
+        CUSTOMER, OutboundMessage(text="Bring reports.", thread_id=thread)
+    )
+    assert first.ok and second.ok
+    assert first.provider_message_id is not None
+    a, b = smtp.sent
+    assert a["Subject"] == "Re: Appointment"
+    assert a["In-Reply-To"] == "<m1@example.com>"
+    assert a["References"] == "<m1@example.com>"
+    assert a["From"] == f"Sharma Clinic <{BUSINESS}>"
+    assert a["To"] == "Priya <priya@example.com>"
+    assert a["Message-ID"].endswith("@clinic.example>")
+    assert a.get_content().strip() == "Yes, 10:20."
+    assert b["In-Reply-To"] == first.provider_message_id
+    assert b["References"] == f"<m1@example.com> {first.provider_message_id}"
+    assert smtp.calls[0] == f"login:{BUSINESS}"
+
+    # A customer reply to our message lands in the same thread.
+    imap.mailbox[b"2"] = raw_mail(
+        message_id="<m9@example.com>",
+        headers={
+            "In-Reply-To": str(second.provider_message_id),
+            "References": f"<m1@example.com> {first.provider_message_id}",
+        },
+    )
+    await connector.poll_once()
+    assert sink.events[-1].thread_id == thread
+
+
+async def test_new_thread_and_missing_email() -> None:
+    smtp = RecordingSMTP()
+    connector = ImapSmtpConnector(settings(default_subject="From Sharma Clinic"), smtp_factory=smtp)
+    receipt = await connector.send(CUSTOMER, OutboundMessage(text="Reminder"))
+    assert receipt.ok
+    assert smtp.sent[0]["Subject"] == "From Sharma Clinic"
+    assert smtp.sent[0]["In-Reply-To"] is None
+    custom = await connector.send(CUSTOMER, OutboundMessage(text="x", subject="Your invoice"))
+    assert custom.ok and smtp.sent[1]["Subject"] == "Your invoice"
+    missing = await connector.send(Contact(phone="+91900"), OutboundMessage(text="x"))
+    assert missing.error == "contact has no email address"
+
+
+@pytest.mark.parametrize(
+    ("failures", "ok", "attempts"),
+    [
+        ([smtplib.SMTPResponseException(421, b"try later")], True, 2),
+        ([smtplib.SMTPServerDisconnected("gone"), ConnectionResetError()], True, 3),
+        ([smtplib.SMTPResponseException(550, b"no such user")], False, 1),
+        ([smtplib.SMTPResponseException(451, b"busy")] * 5, False, 4),
+    ],
+)
+async def test_smtp_retry_policy(failures: list[Exception], ok: bool, attempts: int) -> None:
+    smtp = RecordingSMTP(failures)
+    connector = ImapSmtpConnector(settings(max_retries=3), smtp_factory=smtp)
+    receipt = await connector.send(CUSTOMER, OutboundMessage(text="hi"))
+    assert receipt.ok is ok
+    assert smtp.calls.count("quit") == attempts
+    if not ok:
+        assert "app-password" not in (receipt.error or "")
+
+
+def test_starttls_is_negotiated(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+
+    class FakeSMTP:
+        def __init__(self, host: str, port: int, timeout: float) -> None:
+            calls.append(f"connect:{host}:{port}")
+
+        def ehlo(self) -> None:
+            calls.append("ehlo")
+
+        def starttls(self, context: Any) -> None:
+            calls.append("starttls")
+
+    monkeypatch.setattr(smtplib, "SMTP", FakeSMTP)
+    _default_smtp(settings(smtp_security="starttls", smtp_port=587))
+    assert calls == ["connect:127.0.0.1:587", "ehlo", "starttls", "ehlo"]
+
+
+def test_settings_from_env() -> None:
+    env = {
+        "KARYA_EMAIL_IMAP_HOST": "imap.gmail.com",
+        "KARYA_EMAIL_SMTP_HOST": "smtp.gmail.com",
+        "KARYA_EMAIL_USERNAME": BUSINESS,
+        "KARYA_EMAIL_PASSWORD": "pw",
+        "KARYA_EMAIL_SMTP_PORT": "465",
+        "KARYA_EMAIL_SMTP_SECURITY": "ssl",
+    }
+    loaded = EmailSettings.from_env(env, poll_seconds=30)
+    assert loaded.from_address == BUSINESS
+    assert loaded.smtp_port == 465 and loaded.smtp_security == "ssl"
+    assert loaded.poll_seconds == 30
+    assert "pw" not in repr(loaded)
+    with pytest.raises(EmailConfigError, match="KARYA_EMAIL_PASSWORD"):
+        EmailSettings.from_env({k: v for k, v in env.items() if k != "KARYA_EMAIL_PASSWORD"})
+    with pytest.raises(EmailConfigError, match="environment"):
+        EmailSettings.from_env(env, password="in-yaml")
+
+
+# ------------------------------------------------------------ real SMTP (aiosmtpd)
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+@pytest.fixture
+def smtp_server() -> Iterator[tuple[int, list[bytes]]]:
+    controller_mod = pytest.importorskip("aiosmtpd.controller")
+    received: list[bytes] = []
+
+    class Handler:
+        async def handle_DATA(self, server: Any, session: Any, envelope: Any) -> str:  # noqa: N802
+            received.append(envelope.content)
+            return "250 OK"
+
+    port = _free_port()
+    controller = controller_mod.Controller(Handler(), hostname="127.0.0.1", port=port)
+    controller.start()
+    try:
+        yield port, received
+    finally:
+        controller.stop()
+
+
+async def test_send_over_real_smtp_socket(smtp_server: tuple[int, list[bytes]]) -> None:
+    port, received = smtp_server
+    connector = ImapSmtpConnector(
+        settings(smtp_port=port, smtp_username="", smtp_password="", password="")
+    )
+    receipt = await connector.send(CUSTOMER, OutboundMessage(text="Namaste!", subject="Hello"))
+    assert receipt.ok, receipt.error
+    assert len(received) == 1
+    delivered = email.message_from_bytes(received[0], policy=email.policy.default)
+    assert delivered["Subject"] == "Hello"
+    assert delivered["Message-ID"] == receipt.provider_message_id
+    assert isinstance(delivered, EmailMessage)
+    assert delivered.get_content().strip() == "Namaste!"

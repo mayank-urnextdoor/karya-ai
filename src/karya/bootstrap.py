@@ -19,11 +19,17 @@ from karya.llm.anthropic import AnthropicProvider
 from karya.llm.base import LLMProvider
 from karya.llm.scripted import ScriptedProvider
 from karya.pack import get_pack
-from karya.profile import KaryaConfig, LLMSettings
+from karya.profile import BusinessProfile, ConnectorsConfig, KaryaConfig, LLMSettings
 from karya.storage import Database
 from karya.workflows import IntentClassifier
 
-__all__ = ["MissingAPIKeyError", "build_engine", "default_registry", "make_provider"]
+__all__ = [
+    "MissingAPIKeyError",
+    "build_engine",
+    "build_registry",
+    "default_registry",
+    "make_provider",
+]
 
 
 class MissingAPIKeyError(RuntimeError):
@@ -38,6 +44,54 @@ def default_registry(
     registry.register(SimulatorConnector(clock=clock, on_send=on_send))
     registry.register(FakeWhatsAppConnector(clock=clock, on_send=on_send))
     registry.register(FakeEmailConnector(clock=clock, on_send=on_send))
+    return registry
+
+
+def build_registry(
+    settings: ConnectorsConfig,
+    *,
+    clock: Clock,
+    db: Database,
+    profile: BusinessProfile,
+    on_send: Callable[[SentMessage], None] | None = None,
+) -> ConnectorRegistry:
+    """Registry from the ``connectors:`` section of ``karya.yaml``.
+
+    Unconfigured channels keep their fakes and unconfigured stores are left for the
+    pack's ``setup`` hook (in-memory). Real implementations read secrets from the
+    environment and are imported lazily so their optional dependencies stay optional.
+    """
+    registry = ConnectorRegistry()
+    registry.register(SimulatorConnector(clock=clock, on_send=on_send))
+    if settings.whatsapp.provider == "cloud_api":
+        from karya.connectors.whatsapp import WhatsAppCloudConnector, WhatsAppSettings
+
+        registry.register(
+            WhatsAppCloudConnector(
+                WhatsAppSettings.from_env(**settings.whatsapp.options), db=db, clock=clock
+            )
+        )
+    else:
+        registry.register(FakeWhatsAppConnector(clock=clock, on_send=on_send))
+    if settings.email.provider == "imap_smtp":
+        from karya.connectors.email_imap import EmailSettings, ImapSmtpConnector
+
+        options = {"from_name": profile.name, **settings.email.options}
+        registry.register(ImapSmtpConnector(EmailSettings.from_env(**options), db=db, clock=clock))
+    else:
+        registry.register(FakeEmailConnector(clock=clock, on_send=on_send))
+    if settings.sheets.provider == "google":
+        from karya.connectors.google import GoogleSettings, GoogleSheetsStore
+
+        google = GoogleSettings.from_env(**settings.sheets.options)
+        registry.register_store("sheets", GoogleSheetsStore.from_settings(google))
+    if settings.calendar.provider == "google":
+        from karya.connectors.google import GoogleCalendarStore, GoogleSettings
+
+        google = GoogleSettings.from_env(**settings.calendar.options)
+        registry.register_store(
+            "calendar", GoogleCalendarStore.from_settings(google, timezone=profile.timezone)
+        )
     return registry
 
 
@@ -75,7 +129,8 @@ def build_engine(
         packs=packs,
         db=db,
         provider=provider or make_provider(config.llm),
-        connectors=connectors or default_registry(clock),
+        connectors=connectors
+        or build_registry(config.connectors, clock=clock, db=db, profile=config.business),
         clock=clock,
         compliance=config.compliance,
         llm=config.llm,

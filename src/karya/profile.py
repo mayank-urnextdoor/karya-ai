@@ -15,6 +15,11 @@ A ``karya.yaml`` file has this shape (every section except ``business`` is optio
     compliance: {quiet_hours: {start: "21:00", end: "09:00"}}
     llm: {provider: anthropic, model: claude-sonnet-5-5}
     storage: {path: karya.db}
+    connectors:                   # optional; fakes/in-memory stores are the default
+      whatsapp: {provider: cloud_api, templates: {default: {name: karya_update}}}
+      email: {provider: imap_smtp}
+      sheets: {provider: google, spreadsheet_id: "..."}
+      calendar: {provider: google, calendar_id: "...@group.calendar.google.com"}
     workflows:                    # per-workflow approval overrides
       clinic.feedback: {auto_approve: [send_message]}
 """
@@ -27,7 +32,7 @@ from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from karya.events import Contact
 
@@ -35,6 +40,8 @@ __all__ = [
     "WEEKDAYS",
     "BusinessProfile",
     "ComplianceSettings",
+    "ConnectorChoice",
+    "ConnectorsConfig",
     "KaryaConfig",
     "LLMSettings",
     "Language",
@@ -191,6 +198,52 @@ class StorageSettings(BaseModel):
     path: str = "karya.db"
 
 
+class ConnectorChoice(BaseModel):
+    """Which implementation backs a channel or store, plus its non-secret options.
+
+    Extra keys (e.g. ``templates``, ``spreadsheet_id``) are passed to the implementation's
+    settings; secrets always come from environment variables.
+    """
+
+    model_config = ConfigDict(extra="allow")
+
+    provider: str
+
+    @property
+    def options(self) -> dict[str, Any]:
+        return dict(self.model_extra or {})
+
+
+class ConnectorsConfig(BaseModel):
+    """``connectors:`` section. Defaults keep the offline fakes."""
+
+    whatsapp: ConnectorChoice = Field(default_factory=lambda: ConnectorChoice(provider="fake"))
+    email: ConnectorChoice = Field(default_factory=lambda: ConnectorChoice(provider="fake"))
+    sheets: ConnectorChoice = Field(default_factory=lambda: ConnectorChoice(provider="memory"))
+    calendar: ConnectorChoice = Field(default_factory=lambda: ConnectorChoice(provider="memory"))
+
+    @field_validator("whatsapp", "email", "sheets", "calendar", mode="before")
+    @classmethod
+    def _shorthand(cls, value: Any) -> Any:
+        return {"provider": value} if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def _known_providers(self) -> ConnectorsConfig:
+        allowed = {
+            "whatsapp": {"fake", "cloud_api"},
+            "email": {"fake", "imap_smtp"},
+            "sheets": {"memory", "google"},
+            "calendar": {"memory", "google"},
+        }
+        for name, providers in allowed.items():
+            chosen = getattr(self, name).provider
+            if chosen not in providers:
+                raise ValueError(
+                    f"connectors.{name}.provider must be one of {sorted(providers)}, not {chosen!r}"
+                )
+        return self
+
+
 class WorkflowOverride(BaseModel):
     """Per-workflow approval overrides from ``karya.yaml``."""
 
@@ -207,6 +260,7 @@ class KaryaConfig(BaseModel):
     compliance: ComplianceSettings = Field(default_factory=ComplianceSettings)
     llm: LLMSettings = Field(default_factory=LLMSettings)
     storage: StorageSettings = Field(default_factory=StorageSettings)
+    connectors: ConnectorsConfig = Field(default_factory=ConnectorsConfig)
     workflows: dict[str, WorkflowOverride] = Field(default_factory=dict)
 
     model_config = ConfigDict(populate_by_name=True)
