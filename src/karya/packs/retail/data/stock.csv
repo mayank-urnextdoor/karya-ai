@@ -1,0 +1,11 @@
+sku,item,aliases,category,unit,price_inr,qty,reorder_level
+S001,Chakki atta 5 kg,atta|aata|gehun atta|gehun ka atta|wheat flour,staples,5 kg pack,245,14,5
+S002,Toor dal 1 kg,toor dal|arhar dal|tuvar dal|dal,staples,1 kg pack,165,3,5
+S003,Basmati rice 5 kg,basmati|basmati rice|basmati chawal|chawal|rice,staples,5 kg pack,520,0,4
+S004,Mustard oil 1 L,mustard oil|sarson tel|sarso tel|sarson ka tel|tel,oils,1 L bottle,185,9,4
+S005,Toned milk 500 ml,milk|doodh|dudh,dairy,500 ml pouch,28,40,20
+S006,Sugar 1 kg,sugar|cheeni|chini|shakkar,staples,1 kg pack,48,22,8
+S007,Tea leaves 250 g,tea|chai|chai patti|chai ki patti,beverages,250 g pack,140,11,5
+S008,Paneer 200 g,paneer,dairy,200 g pack,90,6,4
+S009,Detergent powder 1 kg,detergent|washing powder|surf|sabun ka powder,household,1 kg pack,120,2,4
+S010,Desi ghee 1 L,ghee|desi ghee|ghi,oils,1 L tin,620,0,3

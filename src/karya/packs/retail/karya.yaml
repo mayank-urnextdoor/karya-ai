@@ -1,0 +1,57 @@
+# karya.yaml - sample profile for the `retail` pack.
+# Everything here is example data for a fictional shop. Replace it with your own details.
+pack: retail
+
+business:
+  name: Sample Kirana Store
+  type: retail
+  description: >-
+    Neighbourhood grocery and general store with home delivery in the colony.
+    (Fictional sample business.)
+  timezone: Asia/Kolkata
+  languages: [en, hi, hinglish]
+  address: "Shop 0, Example Market, Sample Nagar, Jaipur, Rajasthan (sample)"
+  phone: "+91 90000 00400"
+  hours:
+    mon: ["08:00-13:30", "16:30-21:30"]
+    tue: ["08:00-13:30", "16:30-21:30"]
+    wed: ["08:00-13:30", "16:30-21:30"]
+    thu: ["08:00-13:30", "16:30-21:30"]
+    fri: ["08:00-13:30", "16:30-21:30"]
+    sat: ["08:00-13:30", "16:30-21:30"]
+    sun: ["08:00-13:00"]
+  services:
+    home_delivery: "Free within Sample Nagar on orders above Rs 300; Rs 20 below that."
+    delivery_slots: ["10:00-13:00", "17:00-20:00"]
+    payment_modes: [UPI, cash on delivery]
+    ordering: "Send your list on WhatsApp; the shop confirms the total before packing."
+  policies:
+    return_window_days: 2
+    returns: >-
+      Damaged, leaking, spoiled or expired items can be returned within 2 days of
+      delivery. Fresh vegetables, opened packs and items bought on request cannot be
+      returned unless they were damaged when delivered.
+    refund_timeline: "Approved refunds are sent back by UPI within 2 working days, or adjusted in your next order if you prefer."
+    pricing: "Prices are as on the shop's stock sheet; there are no WhatsApp-only discounts."
+  owner:
+    name: Sample Owner Ramesh
+    phone: "+919000000400"
+  owner_channel: whatsapp
+
+compliance:
+  quiet_hours: {start: "21:00", end: "09:00"}
+  max_outbound_per_contact_per_hour: 10
+
+llm:
+  provider: anthropic
+  model: claude-sonnet-5-5
+  effort: medium
+  max_steps: 8
+
+storage:
+  path: karya.db
+
+# Refunds (`money`) always need the owner and cannot be pre-approved. To let
+# back-in-stock messages go out without approving each one:
+# workflows:
+#   retail.back_in_stock: {auto_approve: [send_message]}
