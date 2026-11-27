@@ -295,13 +295,25 @@ class MessageRepo(_Repo):
         assert row is not None
         return self._from_row(row)
 
-    def history(self, thread_id: str, limit: int = 20) -> list[MessageRecord]:
-        """Most recent ``limit`` delivered messages of a thread, oldest first."""
-        rows = self._db.query(
-            """SELECT * FROM (SELECT * FROM messages WHERE thread_id = ? AND status = 'sent'
-               ORDER BY id DESC LIMIT ?) ORDER BY id""",
-            (thread_id, limit),
-        )
+    def history(
+        self, thread_id: str, limit: int = 20, *, contact_id: int | None = None
+    ) -> list[MessageRecord]:
+        """Most recent ``limit`` delivered messages of a thread, oldest first.
+
+        With ``contact_id``, only messages from or to that contact are returned.
+        """
+        if contact_id is None:
+            rows = self._db.query(
+                """SELECT * FROM (SELECT * FROM messages WHERE thread_id = ? AND status = 'sent'
+                   ORDER BY id DESC LIMIT ?) ORDER BY id""",
+                (thread_id, limit),
+            )
+        else:
+            rows = self._db.query(
+                """SELECT * FROM (SELECT * FROM messages WHERE thread_id = ? AND status = 'sent'
+                   AND contact_id = ? ORDER BY id DESC LIMIT ?) ORDER BY id""",
+                (thread_id, contact_id, limit),
+            )
         return [self._from_row(r) for r in rows]
 
     def count_outbound_since(self, contact_id: int, since: datetime) -> int:

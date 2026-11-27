@@ -427,7 +427,12 @@ class Engine:
         """Thread history (oldest first) plus the current event as the final user turn."""
         messages: list[ChatMessage] = []
         if event.type == "message" and event.thread_id:
-            history = self.db.messages.history(event.thread_id, self.history_limit)
+            # Only this contact's messages: a thread id is derived from data the sender
+            # controls (e.g. email References), so never show one customer another's chat.
+            contact_id = self.db.contacts.upsert(event.contact).id if event.contact else None
+            history = self.db.messages.history(
+                event.thread_id, self.history_limit, contact_id=contact_id
+            )
             # the newest inbound message is the current event; it is added below
             if history and history[-1].direction == "in":
                 history = history[:-1]

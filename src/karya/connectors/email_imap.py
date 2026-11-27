@@ -16,7 +16,9 @@ Inbound
 Threading
     ``Event.thread_id`` is ``email:<root Message-ID>`` where the root is the first id in
     ``References`` (else ``In-Reply-To``, else the message's own id), so a customer's
-    replies land in the same karya thread. For each thread the connector remembers the
+    replies land in the same karya thread. The thread belongs to the address that started
+    it: mail from any other sender on the same root gets its own thread,
+    ``email:<root Message-ID>#<sender>``. For each thread the connector remembers the
     latest Message-ID, the References chain and the subject; replies sent on that thread
     carry ``In-Reply-To``/``References`` and ``Re: <subject>`` so mail clients thread them.
 
@@ -428,6 +430,7 @@ class _ThreadState(BaseModel):
     last_id: str | None = None
     references: list[str] = Field(default_factory=list)
     reply_to: str | None = None
+    contact: str | None = None  # the address that started the thread; owns it
 
 
 class ImapSmtpConnector:
@@ -578,8 +581,9 @@ class ImapSmtpConnector:
             return False
         if self._seen_before(parsed.message_id):
             return False
-        thread_id = f"email:{parsed.root_id}"
+        thread_id = self._thread_id_for(parsed)
         state = self._thread(thread_id)
+        state.contact = state.contact or parsed.sender
         state.subject = state.subject or parsed.subject
         state.last_id = parsed.message_id
         refs = parsed.references or ([parsed.in_reply_to] if parsed.in_reply_to else [])
@@ -612,6 +616,22 @@ class ImapSmtpConnector:
         except Exception:
             log.exception("engine failed to handle email event %s", event.id)
         return True
+
+    def _thread_id_for(self, parsed: ParsedEmail) -> str:
+        """The karya thread for an inbound mail.
+
+        ``References``/``In-Reply-To`` are chosen by the sender, so they cannot decide on
+        their own whose conversation a mail joins: an existing thread is reused only when
+        the sender is the address that owns it. Anyone else replying on (or forging) the
+        same root gets a separate thread keyed by their own address, and so never sees the
+        owner's history or takes over the owner's replies.
+        """
+        base = f"email:{parsed.root_id}"
+        state = self._thread(base)
+        owner = state.contact or state.reply_to
+        if owner is None or owner == parsed.sender:
+            return base
+        return f"{base}#{parsed.sender}"
 
     def _thread(self, thread_id: str) -> _ThreadState:
         if thread_id in self._threads:

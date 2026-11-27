@@ -73,6 +73,12 @@ is not implemented. Zoho Mail and most cPanel/hosting mailboxes accept app passw
 else `In-Reply-To`, else the message's own ID, so every reply in a conversation shares one
 karya thread and conversation history.
 
+Those headers are written by the sender, so anyone can claim to be replying to someone
+else's conversation. A thread therefore belongs to the address that started it: mail from
+a different address on the same root gets its own thread, `email:<root Message-ID>#<sender>`,
+and never sees the original conversation or takes over its replies. As a second layer the
+engine only puts messages from or to the current contact into the model's history.
+
 For each thread the connector stores the subject, the latest Message-ID and the
 `References` chain in the database. A reply sent on that thread gets:
 

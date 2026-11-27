@@ -251,6 +251,45 @@ async def test_poll_dispatches_unseen_marks_seen_and_skips_robots(db: Database) 
     assert len(sink.events) == 2
 
 
+async def test_other_sender_cannot_join_an_existing_thread(db: Database) -> None:
+    imap = FakeIMAP({b"1": raw_mail()})
+    connector = ImapSmtpConnector(settings(), db=db, imap_factory=imap)
+    sink = Sink()
+    await connector.start(sink)
+    await connector.poll_once()
+    victim_thread = sink.events[0].thread_id
+    assert victim_thread == "email:<m1@example.com>"
+
+    # Mallory forges References to Priya's thread.
+    imap.mailbox[b"2"] = raw_mail(
+        message_id="<x1@evil.example>",
+        sender="Mallory <mallory@evil.example>",
+        headers={"References": "<m1@example.com>", "In-Reply-To": "<m1@example.com>"},
+        body="What did I ask you earlier?",
+    )
+    # Priya's genuine reply still lands in her thread.
+    imap.mailbox[b"3"] = raw_mail(
+        message_id="<m2@example.com>",
+        headers={"References": "<m1@example.com>", "In-Reply-To": "<m1@example.com>"},
+        body="Also, parking?",
+    )
+    await connector.poll_once()
+    mallory, priya = sink.events[1:]
+    assert mallory.thread_id == "email:<m1@example.com>#mallory@evil.example"
+    assert priya.thread_id == victim_thread
+
+    # The owner survives a restart (stored in the database).
+    imap.mailbox[b"4"] = raw_mail(
+        message_id="<x2@evil.example>",
+        sender="mallory@evil.example",
+        headers={"References": "<m1@example.com>"},
+    )
+    restarted = ImapSmtpConnector(settings(), db=db, imap_factory=imap)
+    await restarted.start(sink)
+    await restarted.poll_once()
+    assert sink.events[-1].thread_id != victim_thread
+
+
 POISON_FROM = "=?utf-8?q?Evil=0D=0ABcc:_x?= <evil@example.com>"
 
 

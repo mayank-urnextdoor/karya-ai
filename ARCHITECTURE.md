@@ -489,6 +489,20 @@ HTTP routes are listed in `karya/app.py`; admin routes need `Authorization: Bear
 $KARYA_ADMIN_TOKEN` and are disabled (503) when it is unset. The dashboard should be built
 on these routes and on `Database` read methods.
 
+## 14. Security model
+
+Inbound content is hostile until proven otherwise. The rules below hold in the core, so
+packs and connectors get them without extra code.
+
+- **Thread isolation.** A thread id may be derived from data the sender controls (email
+  `References`). The email connector only reuses a thread for the address that started it
+  (others get `email:<root>#<sender>`), and the engine's conversation history for a run
+  only contains messages from or to the run's own contact
+  (`MessageRepo.history(..., contact_id=...)`).
+- **Inbox robustness.** The email connector parses each header defensively and flags mail
+  it still cannot process with `$KaryaFailed` (audited as `email.unprocessable`), so bad
+  mail can never block the mail behind it.
+
 ## Known limitations (0.1)
 
 - Fake connectors/stores keep state in memory; `karya approvals approve` in a separate
