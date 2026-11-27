@@ -23,8 +23,9 @@ RERA-registered projects are always quoted with their registration number and th
 regulator's website. Property owners' contact details are never stored in the tabs the
 agent reads.
 
-Language: proactive messages use the lead's stored ``language`` column, else the
-language detected from their own messages (see :mod:`karya.packs.real_estate.language`).
+Language: proactive messages follow :func:`karya.language.language_for`: the owner's
+explicit choice, else the language detected from the lead's own messages, else the lead's
+``language`` column.
 """
 
 from __future__ import annotations
@@ -34,10 +35,9 @@ from pathlib import Path
 
 from karya.approvals import ApprovalPolicy
 from karya.connectors.base import ConnectorRegistry
-from karya.connectors.stores import InMemoryCalendarStore, InMemorySheetsStore
 from karya.events import Contact
-from karya.pack import Pack
-from karya.packs.real_estate.language import Lang, contact_language
+from karya.language import Lang, language_for
+from karya.pack import Pack, ensure_calendar_store, ensure_sheet_tabs
 from karya.packs.real_estate.tools import (
     LEAD_HEADERS,
     LEADS,
@@ -161,9 +161,7 @@ async def send_visit_reminders(wf: WorkflowContext) -> None:
         contact = Contact(phone=event.attendee_phone, name=event.attendee_name)
         channel = str(event.metadata.get("channel") or "") or None
         lead = await find_lead(ctx, contact)
-        lang = contact_language(
-            ctx, contact, stored=lead.values.get("language") if lead else None, channel=channel
-        )
+        lang = language_for(ctx, contact, hint=lead.values.get("language") if lead else None)
         local = ctx.profile.local(event.start)
         text = REMINDER_TEXT[lang].format(
             name=(event.attendee_name or "").split(" ")[0] or "there",
@@ -241,7 +239,7 @@ async def nurture_cold_leads(wf: WorkflowContext) -> None:
         if not matches:
             continue
         listing = matches[0]
-        lang = contact_language(ctx, contact, stored=lead.get("language"), channel=channel)
+        lang = language_for(ctx, contact, hint=lead.get("language"))
         text = NURTURE_TEXT[lang].format(
             name=(lead.get("name") or "").split(" ")[0] or "there",
             business=ctx.profile.name,
@@ -266,43 +264,17 @@ async def nurture_cold_leads(wf: WorkflowContext) -> None:
     return None
 
 
-async def seed_sheets(
-    registry: ConnectorRegistry, data_dir: Path, tabs: tuple[tuple[str, list[str]], ...]
-) -> None:
-    """Make sure every tab this pack uses exists, seeded from ``data/<tab>.csv``.
-
-    Registers an in-memory store if no sheets store exists. If another pack already
-    registered an in-memory store, the missing tabs are added to it. A real (non in-memory)
-    store is left alone: its tabs are managed by the owner.
-    """
-    if registry.has_store("sheets"):
-        store = registry.store("sheets")
-        if not isinstance(store, InMemorySheetsStore):
-            return
-    else:
-        store = InMemorySheetsStore()
-        registry.register_store("sheets", store)
-    for sheet, headers in tabs:
-        try:
-            await store.headers(sheet)
-            continue
-        except KeyError:
-            pass
-        csv_path = data_dir / f"{sheet}.csv"
-        if csv_path.exists():
-            store.load_csv(sheet, csv_path)
-        else:
-            store.create_sheet(sheet, headers)
-
-
 async def setup(registry: ConnectorRegistry, data_dir: Path) -> None:
-    """Register in-memory stores (seeded from ``data/*.csv``) unless real ones exist."""
-    if not registry.has_store("calendar"):
-        registry.register_store("calendar", InMemoryCalendarStore())
-    await seed_sheets(
+    """Register in-memory stores unless real ones exist and seed this pack's tabs.
+
+    Uses :func:`karya.pack.ensure_sheet_tabs`: missing tabs are added to a shared
+    in-memory store whatever the pack load order; a real store is never seeded.
+    """
+    ensure_calendar_store(registry)
+    ensure_sheet_tabs(
         registry,
-        data_dir,
-        ((LISTINGS, LISTING_HEADERS), (LEADS, LEAD_HEADERS), (VISITS, VISIT_HEADERS)),
+        {LISTINGS: LISTING_HEADERS, LEADS: LEAD_HEADERS, VISITS: VISIT_HEADERS},
+        data_dir=data_dir,
     )
 
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 import csv
 import io
 import itertools
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -81,6 +81,18 @@ class InMemorySheetsStore:
     def create_sheet(self, sheet: str, headers: Iterable[str]) -> None:
         self._headers[sheet] = list(headers)
         self._rows.setdefault(sheet, [])
+
+    def has_sheet(self, sheet: str) -> bool:
+        return sheet in self._rows
+
+    def header_names(self, sheet: str) -> list[str]:
+        """Headers of ``sheet`` (synchronous; empty if the sheet does not exist)."""
+        return list(self._headers.get(sheet, []))
+
+    def add_rows(self, sheet: str, rows: Iterable[Mapping[str, str]]) -> None:
+        """Append rows synchronously (seeding); unknown columns are ignored."""
+        headers = self._headers[sheet]
+        self._require(sheet).extend({h: str(r.get(h, "") or "") for h in headers} for r in rows)
 
     def _require(self, sheet: str) -> list[dict[str, str]]:
         if sheet not in self._rows:

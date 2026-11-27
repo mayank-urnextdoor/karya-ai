@@ -30,7 +30,6 @@ from pydantic import BaseModel, Field
 
 from karya.connectors.stores import Row
 from karya.events import Contact
-from karya.packs.logistics.language import remember_language
 from karya.tools import AnyTool, ToolContext, ToolError, tool
 
 SHIPMENTS = "shipments"
@@ -141,7 +140,6 @@ class AwbInput(BaseModel):
 @tool(risk="read")
 async def track_shipment(ctx: ToolContext, args: AwbInput) -> dict[str, str]:
     """Status of one of the customer's shipments (they must be its sender or receiver)."""
-    remember_language(ctx)
     row, role = await _owned(ctx, args.awb)
     return _view(row, role)
 
@@ -177,7 +175,6 @@ def _open_slots(ctx: ToolContext, day: date) -> list[str]:
 @tool(risk="read")
 async def logistics_delivery_slots(ctx: ToolContext, args: SlotsInput) -> dict[str, object]:
     """Redelivery slots that can still be chosen on a day."""
-    remember_language(ctx)
     _check_day(ctx, args.day)
     return {
         "day": args.day.isoformat(),
@@ -197,7 +194,6 @@ class RescheduleInput(BaseModel):
 @tool(risk="write", summary=lambda a: f"Redeliver {a.awb} on {a.day} {a.slot}")
 async def logistics_reschedule_delivery(ctx: ToolContext, args: RescheduleInput) -> dict[str, str]:
     """Book a redelivery slot for a shipment addressed to this customer."""
-    remember_language(ctx)
     row, role = await _owned(ctx, args.awb, receiver_only=True)
     status = row.values.get("status", "")
     if status not in RESCHEDULABLE:
@@ -293,7 +289,6 @@ async def logistics_record_pod(ctx: ToolContext, args: AwbRef) -> dict[str, str]
     Errors start with a code the workflow turns into a reply: ``not_rider``,
     ``not_assigned``, ``no_photo``.
     """
-    remember_language(ctx)
     contact = ctx.require_contact()
     rider = await find_rider(ctx, phone=contact.phone or "")
     if rider is None:

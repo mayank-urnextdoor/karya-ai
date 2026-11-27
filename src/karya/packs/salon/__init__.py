@@ -29,10 +29,9 @@ from pathlib import Path
 
 from karya.approvals import ApprovalPolicy
 from karya.connectors.base import ConnectorRegistry
-from karya.connectors.stores import InMemoryCalendarStore, InMemorySheetsStore
 from karya.events import Contact
-from karya.pack import Pack
-from karya.packs.salon.language import contact_language, pick
+from karya.language import by_language, language_for
+from karya.pack import Pack, ensure_calendar_store, ensure_sheet_tabs
 from karya.packs.salon.tools import (
     CUSTOMER_HEADERS,
     CUSTOMERS,
@@ -110,11 +109,11 @@ async def send_reminders(wf: WorkflowContext) -> None:
         stored = str(event.metadata.get("language", "")) or (
             await customer_row(ctx, event.attendee_phone)
         ).get("language")
-        lang = contact_language(ctx, contact, stored=stored)
+        lang = language_for(ctx, contact, hint=stored)
         name, salon = _first(event.attendee_name), ctx.profile.name
         service, stylist = event.metadata.get("service", ""), event.metadata.get("stylist", "")
         day, at = f"{local:%a %d %b}", _clock(local)
-        text = pick(
+        text = by_language(
             lang,
             en=(
                 f"Hi {name}, a reminder of your {service} with {stylist} at {salon} "
@@ -176,10 +175,10 @@ async def rebooking_nudges(wf: WorkflowContext) -> None:
             continue
         if proposed >= limit:
             break
-        lang = contact_language(ctx, Contact(phone=phone), stored=v.get("language"))
+        lang = language_for(ctx, Contact(phone=phone), hint=v.get("language"))
         name, salon, svc = _first(v.get("name")), ctx.profile.name, service["name"]
         ago = (today - last).days // 7
-        text = pick(
+        text = by_language(
             lang,
             en=(
                 f"Hi {name}, it's been about {ago} weeks since your {svc} at {salon}. "
@@ -215,11 +214,11 @@ async def request_review(wf: WorkflowContext) -> None:
     if done.status != "ok" or not isinstance(done.output, dict) or not done.output.get("phone"):
         return None
     ctx, v = wf.tool_ctx, done.output
-    lang = contact_language(ctx, Contact(phone=v["phone"]), stored=v.get("language"))
+    lang = language_for(ctx, Contact(phone=v["phone"]), hint=v.get("language"))
     name, salon = _first(v.get("customer_name")), ctx.profile.name
     service, stylist = v.get("service", ""), v.get("stylist", "")
     link = str(ctx.profile.services.get("review_link", "")).strip()
-    text = pick(
+    text = by_language(
         lang,
         en=(
             f"Thank you for visiting {salon}, {name}! How was your {service} with "
@@ -247,34 +246,14 @@ async def request_review(wf: WorkflowContext) -> None:
     return None
 
 
-async def _has_tab(sheets: InMemorySheetsStore, name: str) -> bool:
-    try:
-        await sheets.headers(name)
-    except KeyError:
-        return False
-    return True
-
-
-def _seed_tab(sheets: InMemorySheetsStore, name: str, path: Path, headers: list[str]) -> None:
-    if path.exists():
-        sheets.load_csv(name, path)
-    else:
-        sheets.create_sheet(name, headers)
-
-
 async def setup(registry: ConnectorRegistry, data_dir: Path) -> None:
-    """Register in-memory stores unless real ones exist, and seed the ``customers`` tab.
+    """Register in-memory stores unless real ones exist and seed this pack's tabs.
 
-    When several packs share one in-memory sheets store, the first pack registers it;
-    this pack's missing tab is added to it here instead of being skipped.
+    Uses :func:`karya.pack.ensure_sheet_tabs`: missing tabs are added to a shared
+    in-memory store whatever the pack load order; a real store is never seeded.
     """
-    if not registry.has_store("calendar"):
-        registry.register_store("calendar", InMemoryCalendarStore())
-    if not registry.has_store("sheets"):
-        registry.register_store("sheets", InMemorySheetsStore())
-    sheets = registry.store("sheets")
-    if isinstance(sheets, InMemorySheetsStore) and not await _has_tab(sheets, CUSTOMERS):
-        _seed_tab(sheets, CUSTOMERS, data_dir / f"{CUSTOMERS}.csv", CUSTOMER_HEADERS)
+    ensure_calendar_store(registry)
+    ensure_sheet_tabs(registry, {CUSTOMERS: CUSTOMER_HEADERS}, data_dir=data_dir)
 
 
 PACK = Pack(

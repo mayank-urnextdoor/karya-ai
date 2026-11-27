@@ -72,20 +72,22 @@ Profile keys: `services.visit_minutes`, `services.rera_authority`,
 
 Replies follow the customer's latest message (persona rule). Proactive messages (visit
 reminders, follow-ups) are written from English, Hinglish and Hindi templates and pick the
-language in this order: the lead's `language` column (owner-editable), the language last
-detected from the customer's own messages (remembered in the pack KV store when a pack tool
-runs), detection over their recent inbound messages, then the business's first language.
-The core has no per-contact language preference, so this lives in
-`real_estate/language.py`.
+language with the core rule: the owner's explicit choice for the contact
+(`karya.language.set_language_preference`), else the language detected from the contact's
+own latest messages (the engine records it on every inbound message), else the lead's
+`language` column, else the profile's first language. See `karya.language` and
+ARCHITECTURE.md.
 
 ## Running with other packs
 
 Tool names are pack-specific (no generic names such as `order_status` or
 `find_free_slots`), so this pack loads next to others in one engine. `setup` adds its own
-tabs to an in-memory sheets store that another pack already registered, and leaves a real
-(non in-memory) store alone. Keyword routing across packs is first-come on ties: a message
-such as "where is my order" also hits the clinic's "where" keyword, so with several packs
-loaded prefer an intent classifier or distinct channels. The core has one `calendar` store
+tabs to an in-memory sheets store that another pack already registered (any load order),
+and leaves a real (non in-memory) store alone. Keyword routing across packs scores
+keywords by specificity (multi-word and rarer keywords count more; stop-words such as
+"where" or "kya" barely count), so "where is my order" no longer lands in the clinic's
+FAQ; see ARCHITECTURE.md. Multi-pack engines are supported mainly for testing: a
+deployment normally runs one business. The core has one `calendar` store
 per engine, so site visits share it with any other pack that books on the calendar.
 
 ## Demos

@@ -27,9 +27,8 @@ from pathlib import Path
 
 from karya.approvals import ApprovalPolicy
 from karya.connectors.base import ConnectorRegistry
-from karya.connectors.stores import InMemorySheetsStore
-from karya.pack import Pack
-from karya.packs.coaching.language import contact_language, pick
+from karya.language import language_for, pick
+from karya.pack import Pack, ensure_sheet_tabs
 from karya.packs.coaching.tools import (
     ANNOUNCEMENTS,
     FEE_DUE,
@@ -149,7 +148,7 @@ async def send_fee_reminders(wf: WorkflowContext) -> None:
         contact, greeting = target
         if is_opted_out(ctx, contact):
             continue  # re-checked daily, so a later opt-in resumes reminders
-        lang = contact_language(ctx, contact, student.values.get("language", ""))
+        lang = language_for(ctx, contact, hint=student.values.get("language", ""))
         text = pick(
             FEE_PAST_DUE if days_left < 0 else FEE_DUE,
             lang,
@@ -202,27 +201,12 @@ async def announce(wf: WorkflowContext) -> None:
 
 
 async def setup(registry: ConnectorRegistry, data_dir: Path) -> None:
-    """Register an in-memory sheets store unless one exists, and seed this pack's tabs.
+    """Register in-memory stores unless real ones exist and seed this pack's tabs.
 
-    The core has no per-pack store namespace, so if another pack already registered an
-    in-memory store, the missing coaching tabs are added to it instead of being skipped.
+    Uses :func:`karya.pack.ensure_sheet_tabs`: missing tabs are added to a shared
+    in-memory store whatever the pack load order; a real store is never seeded.
     """
-    if not registry.has_store("sheets"):
-        registry.register_store("sheets", InMemorySheetsStore())
-    store = registry.store("sheets")
-    if not isinstance(store, InMemorySheetsStore):
-        return
-    for tab, headers in SHEET_HEADERS.items():
-        try:
-            await store.headers(tab)
-            continue
-        except KeyError:
-            pass
-        csv_path = data_dir / f"{tab}.csv"
-        if csv_path.exists():
-            store.load_csv(tab, csv_path)
-        else:
-            store.create_sheet(tab, headers)
+    ensure_sheet_tabs(registry, SHEET_HEADERS, data_dir=data_dir)
 
 
 PACK = Pack(

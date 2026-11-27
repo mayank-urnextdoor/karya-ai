@@ -57,16 +57,12 @@ sheet current yourself.
 ## Language
 
 Proactive messages are templated in English, Hindi (Devanagari) and Hinglish. The language
-for each client is chosen in this order:
-
-1. the language detected in the client's own recent messages;
-2. the language cached from earlier conversations;
-3. the `language` column of the `clients` tab;
-4. English.
-
-The core has no per-contact language hook, so the pack keeps this logic itself
-(`ca_firm/language.py`). In the conversational workflows, the model replies in the client's
-language.
+for each client follows the core rule: the owner's explicit choice for the contact
+(`karya.language.set_language_preference`), else the language detected from the contact's
+own latest messages (the engine records it on every inbound message), else the `language`
+column of the `clients` tab, else the profile's first language. See `karya.language` and
+ARCHITECTURE.md.
+In the conversational workflows, the model replies in the client's language.
 
 ## Compliance notes
 
@@ -89,9 +85,7 @@ language.
 
 ## Known gaps (worked around in the pack)
 
-- The core has no per-contact language store. The pack detects the language from message
-  history and keeps a KV cache.
-- `setup` only receives the store registry. When another pack has already registered an
-  in-memory sheets store, `ca_firm` adds its own tabs to that store and does not replace it.
+- `setup` seeds its tabs with `karya.pack.ensure_sheet_tabs`: they are added to a shared
+  in-memory store whatever the pack load order, and a real store is never seeded.
 - Demo scripts cannot attach files. Attachment references are covered by
   `tests/test_pack_ca_firm.py`.

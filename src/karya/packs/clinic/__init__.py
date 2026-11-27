@@ -19,8 +19,7 @@ from pathlib import Path
 
 from karya.approvals import ApprovalPolicy
 from karya.connectors.base import ConnectorRegistry
-from karya.connectors.stores import InMemoryCalendarStore, InMemorySheetsStore
-from karya.pack import Pack
+from karya.pack import Pack, ensure_calendar_store, ensure_sheet_tabs
 from karya.packs.clinic.tools import SHEET, SHEET_HEADERS, TOOLS
 from karya.workflows import Workflow, WorkflowContext, on_event, on_message, on_schedule
 
@@ -132,17 +131,13 @@ async def request_feedback(wf: WorkflowContext) -> None:
 
 
 async def setup(registry: ConnectorRegistry, data_dir: Path) -> None:
-    """Register in-memory stores unless real ones were registered already."""
-    if not registry.has_store("calendar"):
-        registry.register_store("calendar", InMemoryCalendarStore())
-    if not registry.has_store("sheets"):
-        sheets = InMemorySheetsStore()
-        csv_path = data_dir / "appointments.csv"
-        if csv_path.exists():
-            sheets.load_csv(SHEET, csv_path)
-        else:
-            sheets.create_sheet(SHEET, SHEET_HEADERS)
-        registry.register_store("sheets", sheets)
+    """Register in-memory stores unless real ones exist and seed this pack's tabs.
+
+    Uses :func:`karya.pack.ensure_sheet_tabs`: missing tabs are added to a shared
+    in-memory store whatever the pack load order; a real store is never seeded.
+    """
+    ensure_calendar_store(registry)
+    ensure_sheet_tabs(registry, {SHEET: SHEET_HEADERS}, data_dir=data_dir)
 
 
 PACK = Pack(

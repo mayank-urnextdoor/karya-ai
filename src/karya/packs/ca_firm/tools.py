@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 
 from karya.connectors.stores import Row
 from karya.events import Contact
-from karya.packs.ca_firm.language import Lang, contact_language, pick, remember_language
+from karya.language import Lang, language_for, pick
 from karya.tools import AnyTool, ToolContext, ToolError, tool
 
 CLIENTS = "clients"
@@ -193,7 +193,6 @@ class ChecklistQuery(BaseModel):
 @tool(risk="read")
 async def ca_document_checklist(ctx: ToolContext, args: ChecklistQuery) -> dict[str, object]:
     """List the document checklist (pending / submitted / received) for this client."""
-    remember_language(ctx)
     client = await own_client(ctx)
     rows = await ctx.connectors.sheets.find_rows(CHECKLISTS, client_id=client.values["client_id"])
     if args.service:
@@ -217,7 +216,6 @@ class SubmittedInput(BaseModel):
 async def ca_note_document_submitted(ctx: ToolContext, args: SubmittedInput) -> dict[str, str]:
     """Record that the client says they sent a checklist document. Marks it `submitted`
     (staff verify and mark it `received`); stores only attachment references."""
-    remember_language(ctx)
     client = await own_client(ctx)
     sheets = ctx.connectors.sheets
     rows = await sheets.find_rows(
@@ -253,7 +251,6 @@ class NoInput(BaseModel):
 @tool(risk="read")
 async def ca_engagement_status(ctx: ToolContext, args: NoInput) -> list[dict[str, str]]:
     """Status of this client's engagements (e.g. ITR filed?) exactly as the firm recorded it."""
-    remember_language(ctx)
     client = await own_client(ctx)
     rows = await ctx.connectors.sheets.find_rows(ENGAGEMENTS, client_id=client.values["client_id"])
     keys = ("service", "period", "status", "updated_on")
@@ -263,7 +260,6 @@ async def ca_engagement_status(ctx: ToolContext, args: NoInput) -> list[dict[str
 @tool(risk="read")
 async def ca_my_invoices(ctx: ToolContext, args: NoInput) -> list[dict[str, str]]:
     """This client's fee invoices and whether they are paid."""
-    remember_language(ctx)
     client = await own_client(ctx)
     rows = await ctx.connectors.sheets.find_rows(INVOICES, client_id=client.values["client_id"])
     keys = ("invoice_id", "amount_inr", "issued_on", "due_on", "status")
@@ -285,7 +281,6 @@ class PaymentInput(BaseModel):
 async def ca_report_payment(ctx: ToolContext, args: PaymentInput) -> dict[str, str]:
     """Record a payment the client reports for one of their invoices. Runs only after the
     owner confirms the money arrived; until then the invoice stays unpaid."""
-    remember_language(ctx)
     client = await own_client(ctx)
     sheets = ctx.connectors.sheets
     rows = await sheets.find_rows(INVOICES, invoice_id=args.invoice_id)
@@ -346,7 +341,7 @@ async def ca_send_deadline_reminders(ctx: ToolContext, args: DeadlineInput) -> d
         if is_opted_out(ctx, contact):
             report["skipped"].append(f"{v['client_id']}: opted out")
             continue
-        lang = contact_language(ctx, contact, v.get("language", ""))
+        lang = language_for(ctx, contact, hint=v.get("language", ""))
         items = await pending_items(ctx, v["client_id"], due.get("service", ""), due["period"])
         if items:
             links = sorted({r.values.get("folder_link", "") for r in items} - {""})
@@ -428,7 +423,7 @@ async def ca_send_invoice_reminder(ctx: ToolContext, args: InvoiceReminderInput)
 
 def invoice_text(ctx: ToolContext, client: Row, invoice: Row) -> str:
     contact = client_contact(client)
-    lang = contact_language(ctx, contact, client.values.get("language", ""))
+    lang = language_for(ctx, contact, hint=client.values.get("language", ""))
     v = invoice.values
     return pick(
         INVOICE_TEMPLATES,

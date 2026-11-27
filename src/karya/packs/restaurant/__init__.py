@@ -29,8 +29,7 @@ from pathlib import Path
 
 from karya.approvals import ApprovalPolicy
 from karya.connectors.base import ConnectorRegistry
-from karya.connectors.stores import InMemoryCalendarStore, InMemorySheetsStore
-from karya.pack import Pack
+from karya.pack import Pack, ensure_calendar_store, ensure_sheet_tabs
 from karya.packs.restaurant.tools import (
     INVENTORY,
     INVENTORY_HEADERS,
@@ -131,40 +130,18 @@ async def low_stock_alert(wf: WorkflowContext) -> None:
     return None
 
 
-async def _has_tab(sheets: InMemorySheetsStore, name: str) -> bool:
-    try:
-        await sheets.headers(name)
-    except KeyError:
-        return False
-    return True
-
-
-def _seed_tab(sheets: InMemorySheetsStore, name: str, path: Path, headers: list[str]) -> None:
-    if path.exists():
-        sheets.load_csv(name, path)
-    else:
-        sheets.create_sheet(name, headers)
-
-
 async def setup(registry: ConnectorRegistry, data_dir: Path) -> None:
-    """Register in-memory stores unless real ones exist, and seed this pack's tabs.
+    """Register in-memory stores unless real ones exist and seed this pack's tabs.
 
-    When several packs share one in-memory sheets store, the first pack registers it;
-    the missing tabs of this pack are added to it here instead of being skipped.
+    Uses :func:`karya.pack.ensure_sheet_tabs`: missing tabs are added to a shared
+    in-memory store whatever the pack load order; a real store is never seeded.
     """
-    if not registry.has_store("calendar"):
-        registry.register_store("calendar", InMemoryCalendarStore())
-    if not registry.has_store("sheets"):
-        registry.register_store("sheets", InMemorySheetsStore())
-    sheets = registry.store("sheets")
-    if isinstance(sheets, InMemorySheetsStore):
-        for name, headers in (
-            (ORDERS, ORDER_HEADERS),
-            (REVIEWS, REVIEW_HEADERS),
-            (INVENTORY, INVENTORY_HEADERS),
-        ):
-            if not await _has_tab(sheets, name):
-                _seed_tab(sheets, name, data_dir / f"{name}.csv", headers)
+    ensure_calendar_store(registry)
+    ensure_sheet_tabs(
+        registry,
+        {ORDERS: ORDER_HEADERS, REVIEWS: REVIEW_HEADERS, INVENTORY: INVENTORY_HEADERS},
+        data_dir=data_dir,
+    )
 
 
 PACK = Pack(

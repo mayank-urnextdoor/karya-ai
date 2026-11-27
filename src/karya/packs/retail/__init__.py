@@ -20,9 +20,8 @@ Push ``stock.restocked`` from your stock app or with ``POST /events``::
 
     {"type": "stock.restocked", "raw": {"sku": "S003", "qty": 25}}
 
-Language: back-in-stock messages use the language stored on the waitlist row (detected
-from the customer's messages when they signed up, editable by the owner), see
-:mod:`karya.packs.retail.language`.
+Language: back-in-stock messages follow :func:`karya.language.language_for`; the language
+recorded on the waitlist row when the customer signed up is used as a hint.
 """
 
 from __future__ import annotations
@@ -30,10 +29,9 @@ from __future__ import annotations
 from pathlib import Path
 
 from karya.connectors.base import ConnectorRegistry
-from karya.connectors.stores import InMemorySheetsStore
 from karya.events import Contact
-from karya.pack import Pack
-from karya.packs.retail.language import Lang, contact_language
+from karya.language import Lang, language_for
+from karya.pack import Pack, ensure_sheet_tabs
 from karya.packs.retail.tools import (
     ORDER_HEADERS,
     ORDERS,
@@ -167,7 +165,7 @@ async def notify_back_in_stock(wf: WorkflowContext) -> None:
         if ctx.kv.get(key):
             continue
         channel = entry.get("channel") or ctx.profile.owner_channel
-        lang = contact_language(ctx, contact, stored=entry.get("language"), channel=channel)
+        lang = language_for(ctx, contact, hint=entry.get("language"))
         text = BACK_IN_STOCK_TEXT[lang].format(
             name=(entry.get("name") or "").split(" ")[0] or "there",
             item=item["item"],
@@ -188,41 +186,16 @@ async def notify_back_in_stock(wf: WorkflowContext) -> None:
     return None
 
 
-async def seed_sheets(
-    registry: ConnectorRegistry, data_dir: Path, tabs: tuple[tuple[str, list[str]], ...]
-) -> None:
-    """Make sure every tab this pack uses exists, seeded from ``data/<tab>.csv``.
-
-    Registers an in-memory store if no sheets store exists. If another pack already
-    registered an in-memory store, the missing tabs are added to it. A real (non in-memory)
-    store is left alone: its tabs are managed by the owner.
-    """
-    if registry.has_store("sheets"):
-        store = registry.store("sheets")
-        if not isinstance(store, InMemorySheetsStore):
-            return
-    else:
-        store = InMemorySheetsStore()
-        registry.register_store("sheets", store)
-    for sheet, headers in tabs:
-        try:
-            await store.headers(sheet)
-            continue
-        except KeyError:
-            pass
-        csv_path = data_dir / f"{sheet}.csv"
-        if csv_path.exists():
-            store.load_csv(sheet, csv_path)
-        else:
-            store.create_sheet(sheet, headers)
-
-
 async def setup(registry: ConnectorRegistry, data_dir: Path) -> None:
-    """Register in-memory stores (seeded from ``data/*.csv``) unless real ones exist."""
-    await seed_sheets(
+    """Register in-memory stores unless real ones exist and seed this pack's tabs.
+
+    Uses :func:`karya.pack.ensure_sheet_tabs`: missing tabs are added to a shared
+    in-memory store whatever the pack load order; a real store is never seeded.
+    """
+    ensure_sheet_tabs(
         registry,
-        data_dir,
-        ((STOCK, STOCK_HEADERS), (ORDERS, ORDER_HEADERS), (WAITLIST, WAITLIST_HEADERS)),
+        {STOCK: STOCK_HEADERS, ORDERS: ORDER_HEADERS, WAITLIST: WAITLIST_HEADERS},
+        data_dir=data_dir,
     )
 
 

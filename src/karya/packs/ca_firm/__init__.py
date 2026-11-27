@@ -27,7 +27,7 @@ Profile keys read: ``services.reminder_channel`` (default ``whatsapp``),
 ``policies.invoice_followup_days`` (default ``[1, 7, 15]``, days after the due date),
 ``policies.invoice_escalate_after_days`` (default ``30``). Sheet tabs: see
 :mod:`karya.packs.ca_firm.tools`. Proactive messages follow each client's language (see
-:mod:`karya.packs.ca_firm.language`).
+:mod:`karya.language`; the sheet's ``language`` column is a hint).
 """
 
 from __future__ import annotations
@@ -35,8 +35,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from karya.connectors.base import ConnectorRegistry
-from karya.connectors.stores import InMemorySheetsStore
-from karya.pack import Pack
+from karya.pack import Pack, ensure_sheet_tabs
 from karya.packs.ca_firm.tools import (
     CLIENTS,
     DUE_DATES,
@@ -197,27 +196,12 @@ async def propose_invoice_followups(wf: WorkflowContext) -> None:
 
 
 async def setup(registry: ConnectorRegistry, data_dir: Path) -> None:
-    """Register an in-memory sheets store unless a real one exists, and seed our tabs.
+    """Register in-memory stores unless real ones exist and seed this pack's tabs.
 
-    If another pack already registered an in-memory store, our tabs are added to it (the
-    core has no per-pack store namespace, so this avoids losing them in multi-pack configs).
+    Uses :func:`karya.pack.ensure_sheet_tabs`: missing tabs are added to a shared
+    in-memory store whatever the pack load order; a real store is never seeded.
     """
-    if not registry.has_store("sheets"):
-        registry.register_store("sheets", InMemorySheetsStore())
-    store = registry.store("sheets")
-    if not isinstance(store, InMemorySheetsStore):
-        return
-    for tab, headers in SHEET_HEADERS.items():
-        try:
-            await store.headers(tab)
-            continue
-        except KeyError:
-            pass
-        csv_path = data_dir / f"{tab}.csv"
-        if csv_path.exists():
-            store.load_csv(tab, csv_path)
-        else:
-            store.create_sheet(tab, headers)
+    ensure_sheet_tabs(registry, SHEET_HEADERS, data_dir=data_dir)
 
 
 PACK = Pack(

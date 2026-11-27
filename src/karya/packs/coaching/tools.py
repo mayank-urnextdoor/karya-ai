@@ -50,7 +50,7 @@ from pydantic import BaseModel, Field
 
 from karya.connectors.stores import Row
 from karya.events import Contact
-from karya.packs.coaching.language import Lang, contact_language, pick, remember_language
+from karya.language import Lang, detected_language, language_for, pick
 from karya.tools import AnyTool, ToolContext, ToolError, tool
 
 STUDENTS = "students"
@@ -333,7 +333,6 @@ class CourseQuery(BaseModel):
 @tool(risk="read")
 async def coaching_course_info(ctx: ToolContext, args: CourseQuery) -> dict[str, Any]:
     """Courses with batch days and timings, total fee and instalments, from the profile."""
-    remember_language(ctx)
     matches = find_course(ctx, args.course)
     if not matches:
         names = [str(c.get("name")) for c in find_course(ctx, "")]
@@ -381,7 +380,6 @@ class EnquiryInput(BaseModel):
 )
 async def coaching_save_enquiry(ctx: ToolContext, args: EnquiryInput) -> dict[str, str]:
     """Save an admission enquiry (a lead) to the enquiries sheet for the admissions team."""
-    remember_language(ctx)
     contact = ctx.require_contact()
     courses = find_course(ctx, args.course)
     if len(courses) != 1:
@@ -422,7 +420,7 @@ async def coaching_save_enquiry(ctx: ToolContext, args: EnquiryInput) -> dict[st
         "preferred_batch": args.preferred_batch,
         "guardian_consent": "yes" if args.guardian_consent else ("n/a" if not minor else "no"),
         "status": "new",
-        "language": str(ctx.kv.get(f"lang:{contact.key}") or ""),
+        "language": detected_language(ctx, contact) or "",
     }
     for row in mine:
         same_student = row.values.get("student_name", "").lower() == args.student_name.lower()
@@ -461,7 +459,6 @@ class FeeStatusInput(BaseModel):
 @tool(risk="read")
 async def coaching_fee_status(ctx: ToolContext, args: FeeStatusInput) -> list[dict[str, Any]]:
     """Fee instalments and their status for the enrolled student(s) linked to this number."""
-    remember_language(ctx)
     students = await own_students(ctx, args.student_name)
     out: list[dict[str, Any]] = []
     for student in students:
@@ -498,7 +495,6 @@ class DoubtInput(BaseModel):
 )
 async def coaching_route_doubt(ctx: ToolContext, args: DoubtInput) -> dict[str, str]:
     """Log an enrolled student's doubt and forward it to the subject teacher (staff)."""
-    remember_language(ctx)
     contact = ctx.require_contact()
     students = await own_students(ctx, args.student_name)
     if len(students) > 1:
@@ -630,7 +626,7 @@ async def coaching_broadcast_announcement(
         if is_opted_out(ctx, contact):
             report["skipped"].append(f"{sid}: opted out")
             continue
-        lang = contact_language(ctx, contact, student.values.get("language", ""))
+        lang = language_for(ctx, contact, hint=student.values.get("language", ""))
         outcome = await ctx.outbound.send(
             contact,
             compose_announcement(ctx, row, lang),

@@ -26,6 +26,7 @@ from karya.clock import Clock, SystemClock
 from karya.compliance import classify_consent, redact
 from karya.connectors.base import ConnectorRegistry
 from karya.events import Contact, Event
+from karya.language import record_inbound_language
 from karya.llm.base import ChatMessage, LLMProvider, TextBlock
 from karya.models import Approval, ApprovalStatus, RunStatus
 from karya.outbound import OutboundGateway, SendOutcome
@@ -210,6 +211,8 @@ class Engine:
         contact = self.db.contacts.upsert(event.contact)
         self.db.threads.touch(event.thread_id, contact.id, event.channel)
         self.db.messages.add(event.thread_id, contact.id, "in", event.channel, event.text)
+        # Remember the customer's language so proactive templates of every pack follow it.
+        record_inbound_language(self.db, event.contact, event.text)
 
         consent = classify_consent(event.text, self.compliance)
         if consent is not None:

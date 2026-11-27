@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 from karya.compliance import normalize
 from karya.connectors.stores import Row
 from karya.events import Contact
-from karya.packs.retail.language import contact_language, remember_language
+from karya.language import event_language, language_for
 from karya.tools import AnyTool, ToolContext, ToolError, tool
 
 STOCK = "stock"
@@ -171,7 +171,6 @@ class ItemsQuery(BaseModel):
 async def check_shop_items(ctx: ToolContext, args: ItemsQuery) -> list[dict[str, object]]:
     """Look up price and availability of items in the stock sheet (names or local
     aliases). Quote only these prices."""
-    remember_language(ctx)
     rows = await ctx.connectors.sheets.read_rows(STOCK)
     results: list[dict[str, object]] = []
     for query in args.items:
@@ -189,7 +188,6 @@ class OrderRef(BaseModel):
 @tool(risk="read")
 async def retail_order_status(ctx: ToolContext, args: OrderRef) -> dict[str, object]:
     """Status of one of the customer's own orders."""
-    remember_language(ctx)
     return _order_view((await _owned_order(ctx, args.order_id)).values)
 
 
@@ -201,7 +199,6 @@ class NoInput(BaseModel):
 async def list_my_retail_orders(ctx: ToolContext, args: NoInput) -> list[dict[str, object]]:
     """The customer's five most recent orders (newest first)."""
     contact = ctx.require_contact()
-    remember_language(ctx)
     rows = await ctx.connectors.sheets.find_rows(ORDERS, phone=_contact_id(contact))
     ordered = sorted(rows, key=lambda r: r.values.get("placed_at", ""), reverse=True)
     return [_order_view(r.values) for r in ordered[:5]]
@@ -216,7 +213,7 @@ async def notify_when_back_in_stock(ctx: ToolContext, args: WaitlistInput) -> di
     """Put the customer on the back-in-stock list for one out-of-stock item. Use only when
     the customer asked to be told; that request is their consent for one message."""
     contact = ctx.require_contact()
-    detected = remember_language(ctx)
+    detected = event_language(ctx.event)
     stock = (await _stock_row(ctx, args.sku)).values
     if _int(stock.get("qty")) > 0:
         raise ToolError(f"{stock['item']} is in stock now; no need to wait")
@@ -225,7 +222,7 @@ async def notify_when_back_in_stock(ctx: ToolContext, args: WaitlistInput) -> di
     existing = await sheets.find_rows(WAITLIST, sku=stock["sku"], phone=phone, status="waiting")
     if existing:
         return {"item": stock["item"], "status": "already_waiting"}
-    language = detected or contact_language(ctx, contact, channel=ctx.channel)
+    language = detected or language_for(ctx, contact)
     await sheets.append_row(
         WAITLIST,
         {
@@ -246,7 +243,6 @@ async def notify_when_back_in_stock(ctx: ToolContext, args: WaitlistInput) -> di
 async def retail_return_eligibility(ctx: ToolContext, args: OrderRef) -> dict[str, object]:
     """Whether one of the customer's own orders can still be returned/refunded, and the
     most that can be refunded. Call before request_retail_refund."""
-    remember_language(ctx)
     order = (await _owned_order(ctx, args.order_id)).values
     eligible, reason, max_refund = _eligibility(ctx, order)
     return {

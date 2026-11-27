@@ -28,7 +28,7 @@ Profile keys read
 ``policies.eway_bill``            reminder text only; the operator generates e-way bills
 
 Language: proactive messages (reschedule requests, rider digests, POD requests) follow the
-recipient's language (English, Hindi or Hinglish), see :mod:`karya.packs.logistics.language`.
+recipient's language (English, Hindi or Hinglish), see :mod:`karya.language`.
 """
 
 from __future__ import annotations
@@ -39,10 +39,9 @@ from pathlib import Path
 
 from karya.approvals import ApprovalPolicy
 from karya.connectors.base import ConnectorRegistry
-from karya.connectors.stores import InMemorySheetsStore
 from karya.events import Contact
-from karya.pack import Pack
-from karya.packs.logistics.language import Lang, contact_language, detect_language, pick
+from karya.language import Lang, detect_language, language_for, pick
+from karya.pack import Pack, ensure_sheet_tabs
 from karya.packs.logistics.tools import (
     ACTIVE_FOR_ROUTE,
     RIDERS,
@@ -192,7 +191,7 @@ async def handle_delivery_failed(wf: WorkflowContext) -> None:
         ctx.kv.set(key, {"status": "opted_out"})
         return None
     receiver = Contact(phone=phone, name=info["receiver_name"] or None)
-    lang = contact_language(ctx, receiver, info["language"])
+    lang = language_for(ctx, receiver, hint=info["language"])
     text = pick(
         FAILED,
         lang,
@@ -247,7 +246,7 @@ async def send_driver_digest(wf: WorkflowContext) -> None:
         )
         name = rider.values.get("name", "")
         contact = Contact(phone=phone, name=name or None)
-        lang = contact_language(ctx, contact, rider.values.get("language", ""))
+        lang = language_for(ctx, contact, hint=rider.values.get("language", ""))
         text = pick(
             DIGEST,
             lang,
@@ -275,7 +274,7 @@ async def request_pod(wf: WorkflowContext) -> None:
     if ctx.kv.get(key) or info["pod_ref"]:
         return None
     rider = Contact(phone=info["rider_phone"], name=info["rider_name"] or None)
-    lang = contact_language(ctx, rider, info["rider_language"])
+    lang = language_for(ctx, rider, hint=info["rider_language"])
     text = pick(POD_REQUEST, lang, name=_first_name(info["rider_name"]), awb=awb)
     outcome = await wf.call_tool(
         "send_message",
@@ -291,7 +290,7 @@ async def receive_pod(wf: WorkflowContext) -> str:
     contact = ctx.require_contact()
     rider = await find_rider(ctx, phone=contact.phone or "")
     sheet_lang = rider.values.get("language", "") if rider else ""
-    lang = contact_language(ctx, contact, sheet_lang)
+    lang = language_for(ctx, contact, hint=sheet_lang)
     if rider is None:
         lang = detect_language(wf.event.text) or lang
         return pick(POD_REPLIES["not_rider"], lang)
@@ -309,27 +308,12 @@ async def receive_pod(wf: WorkflowContext) -> str:
 
 
 async def setup(registry: ConnectorRegistry, data_dir: Path) -> None:
-    """Register an in-memory sheets store unless a real one exists; seed missing tabs.
+    """Register in-memory stores unless real ones exist and seed this pack's tabs.
 
-    The core's pack setup has no per-tab hook, so when several packs share the in-memory
-    store each one adds only the tabs it is missing.
+    Uses :func:`karya.pack.ensure_sheet_tabs`: missing tabs are added to a shared
+    in-memory store whatever the pack load order; a real store is never seeded.
     """
-    if not registry.has_store("sheets"):
-        registry.register_store("sheets", InMemorySheetsStore())
-    store = registry.store("sheets")
-    if not isinstance(store, InMemorySheetsStore):
-        return
-    for tab, headers in SHEET_HEADERS.items():
-        try:
-            await store.headers(tab)
-            continue
-        except KeyError:
-            pass
-        csv_path = data_dir / f"{tab}.csv"
-        if csv_path.exists():
-            store.load_csv(tab, csv_path)
-        else:
-            store.create_sheet(tab, headers)
+    ensure_sheet_tabs(registry, SHEET_HEADERS, data_dir=data_dir)
 
 
 PRE_APPROVED = ApprovalPolicy.auto("send_message")

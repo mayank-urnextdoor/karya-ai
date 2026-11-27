@@ -83,18 +83,13 @@ Announcements:
   student's own phone or the guardian's phone. A missing record and someone else's record
   give the same error.
 - **Language.** Every proactive message (fee reminders, announcements, teacher notes) is
-  written in the recipient's language. The pack checks, in order: the language detected
-  from the contact's recent messages, the KV cache (`lang:<contact>`), the sheet's
-  `language` column, then English. Conversational replies follow the customer's language
-  through the system prompt.
+  written in the recipient's language, following the core rule in `karya.language`: the
+  owner's explicit choice, else the language detected from the contact's own messages,
+  else the sheet's `language` column, else the profile's first language. Conversational
+  replies follow the customer's language through the system prompt.
 
 ## Core gaps worked around in the pack
 
-- **No per-contact language hook.** The pack has its own `language.py` (detection from
-  message history plus a KV cache). The `ca_firm` and `logistics` packs carry the same
-  file.
-- **Shared sheets store.** If another pack registered an in-memory sheets store first,
-  `setup` adds the missing coaching tabs to it.
 - **No reply post-filter.** The core cannot check the model's conversational replies before
   sending, so the no-guarantee rule for chat replies relies on the persona. Templated and
   owner-edited texts are checked in code.

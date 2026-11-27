@@ -14,10 +14,10 @@ from karya.connectors.stores import InMemorySheetsStore
 from karya.demo import DemoError, load_demo, run_demo
 from karya.engine import Engine
 from karya.events import Contact, Event
+from karya.language import detect_language
 from karya.llm.scripted import ScriptedProvider
 from karya.pack import discover_packs, get_pack
 from karya.packs.coaching import setup
-from karya.packs.coaching.language import detect_language
 from karya.packs.coaching.tools import (
     ANNOUNCEMENT,
     FEE_DUE,

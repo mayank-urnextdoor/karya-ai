@@ -48,7 +48,8 @@ agent can tell the guest (or reply `NO_REPLY` when the confirmation was already 
 
 ## Language
 
-Templated messages (the order confirmation) use the guest's language: detected from
-their recent messages (Devanagari -> Hindi, Latin text with common Hindi words ->
-Hinglish, else English), then the `language` stored on the order row, then the first
-language in the profile. See `karya/packs/restaurant/language.py`.
+Templated messages (the order confirmation) use the guest's language with the core rule:
+the owner's explicit choice for the contact (`karya.language.set_language_preference`),
+else the language detected from the contact's own latest messages (the engine records it
+on every inbound message), else the `language` stored on the order row, else the profile's
+first language. See `karya.language` and ARCHITECTURE.md.

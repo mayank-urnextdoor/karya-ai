@@ -69,10 +69,12 @@ Profile keys: `policies.return_window_days` (default 2), `policies.returns`,
 ## Language
 
 Replies follow the customer's latest message (persona rule). Back-in-stock messages come
-from English, Hinglish and Hindi templates; the language is stored on the waitlist row when
-the customer signs up (detected from their messages, editable by the owner), falling back
-to the language remembered for the contact and then detection over their recent messages.
-The core has no per-contact language preference, so this lives in `retail/language.py`.
+from English, Hinglish and Hindi templates. The language is recorded on the waitlist row when the customer signs up and resolved with
+the core rule: the owner's explicit choice for the contact
+(`karya.language.set_language_preference`), else the language detected from the contact's
+own latest messages (the engine records it on every inbound message), else the waitlist
+row's `language`, else the profile's first language. See `karya.language` and
+ARCHITECTURE.md.
 
 ## Scope versus the catalogue
 
@@ -85,10 +87,13 @@ confirmed by staff) and credit reminders are left for a follow-up.
 
 Tool names are pack-specific (no generic names such as `order_status` or
 `find_free_slots`), so this pack loads next to others in one engine. `setup` adds its own
-tabs to an in-memory sheets store that another pack already registered, and leaves a real
-(non in-memory) store alone. Keyword routing across packs is first-come on ties: a message
-such as "where is my order" also hits the clinic's "where" keyword, so with several packs
-loaded prefer an intent classifier or distinct channels.
+tabs to an in-memory sheets store that another pack already registered (any load order),
+and leaves a real (non in-memory) store alone. Keyword routing across packs scores
+keywords by specificity (multi-word and rarer keywords count more; stop-words such as
+"where" or "kya" barely count), so "where is my order" no longer lands in the clinic's
+FAQ; see ARCHITECTURE.md. Multi-pack engines are supported mainly for testing: a
+deployment normally runs one business. The restaurant pack also has an `orders` tab with
+different columns, so do not combine the two on one spreadsheet.
 
 ## Demos
 

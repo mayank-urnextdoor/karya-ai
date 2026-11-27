@@ -32,7 +32,7 @@ from pydantic import BaseModel, Field
 
 from karya.connectors.stores import CalendarEvent, CalendarEventUpdate, NewCalendarEvent, Row
 from karya.events import Contact
-from karya.packs.real_estate.language import Lang, remember_language
+from karya.language import Lang, event_language
 from karya.tools import AnyTool, ToolContext, ToolError, tool
 
 LISTINGS = "listings"
@@ -292,7 +292,7 @@ async def save_property_lead(ctx: ToolContext, args: LeadInput) -> dict[str, obj
     areas, BHK, timeline, rent or buy, follow-up consent). Returns which qualification
     details are still missing."""
     contact = ctx.require_contact()
-    detected = remember_language(ctx)
+    detected = event_language(ctx.event)
     sheets = ctx.connectors.sheets
     existing = await find_lead(ctx, contact)
     now = _stamp(ctx)
@@ -362,7 +362,6 @@ class MatchInput(BaseModel):
 async def match_property_listings(ctx: ToolContext, args: MatchInput) -> dict[str, object]:
     """Find available listings within the customer's budget. Quote each listing's
     ad_text as given; it carries the RERA disclosure required for registered projects."""
-    remember_language(ctx)
     rows = await ctx.connectors.sheets.read_rows(LISTINGS)
     found = match_rows(
         rows,
@@ -395,7 +394,6 @@ class SlotsInput(BaseModel):
 @tool(risk="read")
 async def find_site_visit_slots(ctx: ToolContext, args: SlotsInput) -> dict[str, object]:
     """List free site-visit start times on one day (local time, HH:MM)."""
-    remember_language(ctx)
     windows = ctx.profile.windows_on(args.day)
     if not windows:
         return {"day": args.day.isoformat(), "open": False, "slots": []}
@@ -435,7 +433,6 @@ class BookVisitInput(BaseModel):
 async def book_site_visit(ctx: ToolContext, args: BookVisitInput) -> dict[str, str]:
     """Book a site visit to an available listing for the customer in this conversation."""
     contact = ctx.require_contact()
-    remember_language(ctx)
     listing = await _listing(ctx, args.listing_id)
     start = _localize(ctx, args.start)
     end = start + _duration(ctx)
@@ -502,7 +499,6 @@ class NoInput(BaseModel):
 async def list_my_site_visits(ctx: ToolContext, args: NoInput) -> list[dict[str, str]]:
     """List the customer's upcoming site visits."""
     contact = ctx.require_contact()
-    remember_language(ctx)
     now = ctx.clock.now()
     events = await ctx.connectors.calendar.list_events(now, now + timedelta(days=60))
     return [_visit_view(ctx, e) for e in events if _owns(e, contact) and e.status == "confirmed"]
@@ -516,7 +512,6 @@ class VisitRef(BaseModel):
 async def cancel_site_visit(ctx: ToolContext, args: VisitRef) -> dict[str, str]:
     """Cancel one of the customer's own upcoming site visits."""
     contact = ctx.require_contact()
-    remember_language(ctx)
     event = await ctx.connectors.calendar.get_event(args.visit_id)
     # Same error for "missing" and "not yours" so other people's visit ids cannot be probed.
     if event is None or not _owns(event, contact) or event.status != "confirmed":

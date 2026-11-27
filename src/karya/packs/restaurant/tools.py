@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 
 from karya.connectors.stores import CalendarEvent, CalendarEventUpdate, NewCalendarEvent, Row
 from karya.events import Contact
-from karya.packs.restaurant.language import Language, contact_language, detect_language, pick
+from karya.language import Lang, by_language, detect_language, language_for
 from karya.tools import AnyTool, ToolContext, ToolError, tool
 
 ORDERS = "orders"
@@ -478,13 +478,13 @@ class OrderRef(BaseModel):
     order_id: str
 
 
-def _confirmation_text(ctx: ToolContext, v: dict[str, str], lang: Language) -> str:
+def _confirmation_text(ctx: ToolContext, v: dict[str, str], lang: Lang) -> str:
     pickup = datetime.fromisoformat(v["pickup_time"])
     when = f"{pickup:%a %d %b}, {_clock(pickup)}"
     first = (v.get("customer_name") or "").split(" ")[0]
     total = v.get("total_inr", "0")
     items = v.get("items", "")
-    return pick(
+    return by_language(
         lang,
         en=(
             f"Hi {first}, your takeaway order {v['order_id']} at {ctx.profile.name} is "
@@ -512,7 +512,7 @@ async def confirm_takeaway_order(ctx: ToolContext, args: OrderRef) -> dict[str, 
     row = await _owned_order(ctx, args.order_id)
     if row.values.get("status") != "awaiting_confirmation":
         raise ToolError(f"order {args.order_id} is {row.values.get('status')}, not awaiting")
-    lang = contact_language(ctx, contact, stored=row.values.get("language"))
+    lang = language_for(ctx, contact, hint=row.values.get("language"))
     text = _confirmation_text(ctx, row.values, lang)
     outcome = await ctx.outbound.send(
         contact,

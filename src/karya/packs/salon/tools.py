@@ -38,7 +38,7 @@ from karya.connectors.stores import (
     compute_free_slots,
 )
 from karya.events import Contact
-from karya.packs.salon.language import detect_language
+from karya.language import detect_language
 from karya.tools import AnyTool, ToolContext, ToolError, tool
 
 CUSTOMERS = "customers"

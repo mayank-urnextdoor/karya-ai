@@ -12,9 +12,9 @@ from karya.clock import FakeClock
 from karya.demo import load_demo, run_demo
 from karya.engine import Engine
 from karya.events import Contact, Event
+from karya.language import detect_language
 from karya.llm.scripted import ScriptedProvider
 from karya.pack import discover_packs, get_pack
-from karya.packs.real_estate.language import detect_language
 from karya.packs.real_estate.tools import format_inr
 from karya.profile import load_config
 from karya.scheduler import Scheduler

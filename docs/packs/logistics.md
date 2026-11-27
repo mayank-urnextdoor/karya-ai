@@ -59,15 +59,12 @@ workflows:
 ### Language
 
 Redelivery requests, rider digests, POD requests and POD replies are written in English,
-Hindi (Devanagari) or Hinglish. The language is chosen in this order:
+Hindi (Devanagari) or Hinglish. The language follows the core rule in `karya.language`:
 
-1. the contact's own recent messages;
-2. the language cached when a pack tool last ran in a conversation with them;
+1. the owner's explicit choice for the contact;
+2. the language detected from the contact's own latest messages (recorded by the engine);
 3. the `language` column of their sheet row;
-4. English.
-
-See `src/karya/packs/logistics/language.py`. The core has no per-contact language hook,
-so the pack stores and detects the language itself.
+4. the profile's first language.
 
 ## Sheets
 
@@ -80,9 +77,9 @@ so the pack stores and detects the language itself.
 `status` is one of `booked`, `in_transit`, `out_for_delivery`, `delivery_failed`,
 `rescheduled` or `delivered`. Sample CSVs are in `src/karya/packs/logistics/data/`.
 
-Setup registers an in-memory sheets store if none is registered yet. If the shared
-in-memory store already exists, setup adds only the tabs that are missing, so this pack
-can run alongside other packs.
+Setup uses `karya.pack.ensure_sheet_tabs`: it registers an in-memory sheets store if none
+is registered yet and adds only the missing tabs, whatever the pack load order. A real
+store is never seeded.
 
 ## Profile keys
 

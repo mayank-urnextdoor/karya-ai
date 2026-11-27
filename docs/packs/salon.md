@@ -42,8 +42,9 @@ karya simulate --pack salon --script hinglish
 
 ## Language
 
-Reminders, nudges and review requests use the customer's language: detected from their
-recent messages, then the stored `language` (booking metadata or the `customers` row),
-then the profile's first language. A customer stored as Hinglish gets a Hinglish nudge
+Reminders, nudges and review requests use the customer's language with the core rule in
+`karya.language`: the owner's explicit choice, else what the customer writes, else the
+stored `language` (booking metadata or the `customers` row), else the profile's first
+language. A customer stored as Hinglish gets a Hinglish nudge
 even before they have written anything; a customer who writes in Hinglish gets Hinglish
 even if the sheet says English.
