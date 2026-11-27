@@ -27,10 +27,10 @@ from __future__ import annotations
 import inspect
 import json
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Generic, TypeVar, cast, get_type_hints
+from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast, get_type_hints
 
 from pydantic import BaseModel
 
@@ -43,12 +43,16 @@ from karya.outbound import OutboundGateway
 from karya.profile import BusinessProfile
 from karya.storage import Database, KVStore
 
+if TYPE_CHECKING:
+    from karya.connectors.stores import Row
+
 __all__ = [
     "AnyTool",
     "Tool",
     "ToolContext",
     "ToolError",
     "ToolHandler",
+    "next_sequential_id",
     "to_jsonable",
     "tool",
 ]
@@ -87,6 +91,30 @@ class ToolContext:
         if self.contact is None:
             raise ToolError("this tool needs a customer conversation")
         return self.contact
+
+
+def next_sequential_id(
+    ctx: ToolContext, rows: Iterable[Row], *, column: str, prefix: str, width: int = 4
+) -> str:
+    """The next id such as ``ord_0007`` for a sheet whose ``column`` holds
+    ``<prefix><number>`` ids.
+
+    ``len(rows) + 1`` collides as soon as a row is deleted or two runs create rows at the
+    same time. This takes the highest number in the sheet and the highest number this
+    deployment has handed out (kept in ``ctx.kv``), plus one. Reading and bumping the
+    counter happens without an ``await`` in between, so concurrent runs in one process
+    always get different ids even before either row is written.
+    """
+    pattern = re.compile(rf"^{re.escape(prefix)}(\d+)$")
+    highest = 0
+    for row in rows:
+        match = pattern.match(str(row.values.get(column, "")).strip())
+        if match:
+            highest = max(highest, int(match.group(1)))
+    key = f"ids:{column}:{prefix}"
+    number = max(highest, int(ctx.kv.get(key) or 0)) + 1
+    ctx.kv.set(key, number)
+    return f"{prefix}{number:0{width}d}"
 
 
 ToolHandler = Callable[[ToolContext, M], Awaitable[Any]]

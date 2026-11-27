@@ -51,7 +51,7 @@ from pydantic import BaseModel, Field
 from karya.connectors.stores import Row
 from karya.events import Contact
 from karya.language import Lang, detected_language, language_for, pick
-from karya.tools import AnyTool, ToolContext, ToolError, tool
+from karya.tools import AnyTool, ToolContext, ToolError, next_sequential_id, tool
 
 STUDENTS = "students"
 FEES = "fees"
@@ -448,7 +448,9 @@ async def coaching_save_enquiry(ctx: ToolContext, args: EnquiryInput) -> dict[st
             return {"enquiry_id": row.values["enquiry_id"], "status": "updated", **_lead(values)}
     if len(mine) >= MAX_ENQUIRIES_PER_CONTACT:
         raise ToolError("this number already has several open enquiries; offer an owner callback")
-    enquiry_id = f"ENQ-{len(await sheets.read_rows(ENQUIRIES)) + 1:04d}"
+    enquiry_id = next_sequential_id(
+        ctx, await sheets.read_rows(ENQUIRIES), column="enquiry_id", prefix="ENQ-"
+    )
     await sheets.append_row(
         ENQUIRIES,
         {
@@ -532,7 +534,9 @@ async def coaching_route_doubt(ctx: ToolContext, args: DoubtInput) -> dict[str, 
     if count >= MAX_DOUBTS_PER_STUDENT_PER_DAY:
         raise ToolError("daily doubt limit reached; ask the student to bring it to class")
     sheets = ctx.connectors.sheets
-    doubt_id = f"D-{len(await sheets.read_rows(DOUBTS)) + 1:04d}"
+    doubt_id = next_sequential_id(
+        ctx, await sheets.read_rows(DOUBTS), column="doubt_id", prefix="D-"
+    )
     text = DOUBT_TO_TEACHER.format(
         doubt_id=doubt_id,
         teacher=teacher.get("name", "teacher"),

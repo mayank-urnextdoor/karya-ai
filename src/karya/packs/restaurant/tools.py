@@ -40,7 +40,7 @@ from pydantic import BaseModel, Field
 from karya.connectors.stores import CalendarEvent, CalendarEventUpdate, NewCalendarEvent, Row
 from karya.events import Contact
 from karya.language import Lang, by_language, detect_language, language_for
-from karya.tools import AnyTool, ToolContext, ToolError, tool
+from karya.tools import AnyTool, ToolContext, ToolError, next_sequential_id, tool
 
 ORDERS = "orders"
 REVIEWS = "reviews"
@@ -226,9 +226,12 @@ async def _owned_reservation(ctx: ToolContext, reservation_id: str) -> CalendarE
 async def _owned_order(ctx: ToolContext, order_id: str) -> Row:
     contact = ctx.require_contact()
     rows = await ctx.connectors.sheets.find_rows(ORDERS, order_id=order_id)
-    if not rows or not _same_person(contact, rows[0].values.get("phone")):
+    # Only this customer's rows; a duplicated id (e.g. a row added by hand) is refused
+    # rather than guessed, and "missing" and "not yours" give the same error.
+    owned = [r for r in rows if _same_person(contact, r.values.get("phone"))]
+    if len(owned) != 1:
         raise ToolError(f"no order {order_id} for this customer")
-    return rows[0]
+    return owned[0]
 
 
 def _order_view(row: Row) -> dict[str, object]:
@@ -443,7 +446,9 @@ async def place_takeaway_order(ctx: ToolContext, args: PlaceOrderInput) -> dict[
     if len(open_orders) >= MAX_OPEN_ORDERS:
         raise ToolError("this number already has several open orders; ask them to call us")
     packing = _takeaway(ctx, "packing_charge_inr", 0)
-    order_id = f"ord_{len(await sheets.read_rows(ORDERS)) + 1:04d}"
+    order_id = next_sequential_id(
+        ctx, await sheets.read_rows(ORDERS), column="order_id", prefix="ord_"
+    )
     text = ctx.event.text if ctx.event is not None else ""
     await sheets.append_row(
         ORDERS,

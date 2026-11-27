@@ -284,9 +284,10 @@ async def ca_report_payment(ctx: ToolContext, args: PaymentInput) -> dict[str, s
     client = await own_client(ctx)
     sheets = ctx.connectors.sheets
     rows = await sheets.find_rows(INVOICES, invoice_id=args.invoice_id)
-    if not rows or rows[0].values.get("client_id") != client.values["client_id"]:
+    owned = [r for r in rows if r.values.get("client_id") == client.values["client_id"]]
+    if len(owned) != 1:  # a duplicated id is refused rather than guessed
         raise ToolError(f"no invoice {args.invoice_id} for this client")
-    row = rows[0]
+    row = owned[0]
     if row.values.get("status", "").lower() == "paid":
         raise ToolError(f"invoice {args.invoice_id} is already marked paid")
     updated = await sheets.update_row(

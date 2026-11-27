@@ -126,6 +126,8 @@ class ToolContext:
     now_local() -> datetime; require_contact() -> Contact
 
 class ToolError(Exception)   # expected failure; message is shown to the model
+
+next_sequential_id(ctx, rows, *, column, prefix, width=4) -> str   # e.g. "ord_0007"
 ```
 
 Rules: the handler's second parameter **must** be annotated with a pydantic model (resolved
@@ -545,6 +547,10 @@ packs and connectors get them without extra code.
   `FailureLimiter`: 5 failures per client per 5 minutes, plus a global cap of 100; the
   client key is the peer address, or the last `X-Forwarded-For` hop with
   `KARYA_TRUST_PROXY=1` (see docs/dashboard.md for the trade-off).
+- **Ids and duplicates.** Packs number new rows with `karya.tools.next_sequential_id`
+  (highest id in the sheet or handed out before, plus one; never `len(rows) + 1`), and
+  ownership lookups filter rows by owner and refuse an id that matches more than one of
+  the customer's rows instead of taking the first.
 - **Inbox robustness.** The email connector parses each header defensively and flags mail
   it still cannot process with `$KaryaFailed` (audited as `email.unprocessable`), so bad
   mail can never block the mail behind it.

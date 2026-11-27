@@ -33,7 +33,7 @@ from pydantic import BaseModel, Field
 from karya.connectors.stores import CalendarEvent, CalendarEventUpdate, NewCalendarEvent, Row
 from karya.events import Contact
 from karya.language import Lang, event_language
-from karya.tools import AnyTool, ToolContext, ToolError, tool
+from karya.tools import AnyTool, ToolContext, ToolError, next_sequential_id, tool
 
 LISTINGS = "listings"
 LEADS = "leads"
@@ -327,12 +327,14 @@ async def save_property_lead(ctx: ToolContext, args: LeadInput) -> dict[str, obj
     if merged.get("status") not in ("visit_booked", "closed"):
         changes["status"] = "qualified" if not missing else "new"
     if existing is None:
-        count = len(await sheets.read_rows(LEADS))
+        lead_id = next_sequential_id(
+            ctx, await sheets.read_rows(LEADS), column="lead_id", prefix="LD-"
+        )
         row = await sheets.append_row(
             LEADS,
             {
                 **changes,
-                "lead_id": f"LD-{count + 1:04d}",
+                "lead_id": lead_id,
                 "phone": _contact_id(contact),
                 "channel": ctx.channel or "",
                 "created_at": now,

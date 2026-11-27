@@ -117,9 +117,10 @@ async def _owned_order(ctx: ToolContext, order_id: str) -> Row:
     contact = ctx.require_contact()
     rows = await ctx.connectors.sheets.find_rows(ORDERS, order_id=order_id.strip())
     # Same error for "missing" and "not yours", so other customers' order ids can't be probed.
-    if not rows or rows[0].values.get("phone", "") != _contact_id(contact):
+    owned = [r for r in rows if r.values.get("phone", "") == _contact_id(contact)]
+    if len(owned) != 1:  # a duplicated id is refused rather than guessed
         raise ToolError(f"no order {order_id} for this phone number")
-    return rows[0]
+    return owned[0]
 
 
 def _order_view(row: dict[str, str]) -> dict[str, object]:

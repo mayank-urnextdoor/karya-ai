@@ -14,6 +14,7 @@ from karya.events import Contact, Event
 from karya.language import detect_language
 from karya.llm.scripted import ScriptedProvider
 from karya.pack import discover_packs, get_pack
+from karya.packs.restaurant.tools import ORDERS
 from karya.profile import WorkflowOverride, load_config
 from karya.scheduler import Scheduler
 from karya.testing import build_test_engine, tool_results
@@ -281,6 +282,82 @@ async def test_cannot_confirm_or_see_someone_elses_order() -> None:
     assert tool_results(provider)[-1] == "[]"
     row = (await engine.connectors.sheets.find_rows("orders", order_id="ord_0003"))[0]
     assert row.values["status"] == "awaiting_confirmation"
+
+
+async def _manual_order(engine: Engine, order_id: str, contact: Contact) -> None:
+    """A row the owner typed into the sheet by hand."""
+    await engine.connectors.sheets.append_row(
+        ORDERS,
+        {
+            "order_id": order_id,
+            "phone": contact.phone or "",
+            "customer_name": contact.name or "",
+            "items": "1 x Chole (Rs 200)",
+            "subtotal_inr": "200",
+            "packing_inr": "0",
+            "discount_inr": "0",
+            "total_inr": "200",
+            "created_at": "2026-12-11T10:30+05:30",
+            "pickup_time": "2026-12-11T13:30+05:30",
+            "status": "awaiting_confirmation",
+        },
+    )
+
+
+async def test_new_order_ids_never_reuse_an_existing_id() -> None:
+    clock, provider = FakeClock(FRI_11AM), ScriptedProvider()
+    engine = await _engine(clock, provider)
+    await _manual_order(engine, "ord_0004", DEVA)  # rows: 0001, 0002, 0004
+    provider.queue(
+        _call(
+            "place_takeaway_order",
+            lines=[{"item": "Chole", "qty": 1}],
+            pickup_time="2026-12-11T13:30",
+            customer_name="Arjun Mehta",
+        ),
+        {"text": "ok"},
+    )
+    await _say(engine, clock, ARJUN, "takeaway order please")
+    ids = [r.values["order_id"] for r in await engine.connectors.sheets.read_rows(ORDERS)]
+    assert len(ids) == len(set(ids)) == 4
+    assert ids[-1] == "ord_0005"
+
+
+async def test_next_sequential_id_is_unique_for_concurrent_runs() -> None:
+    from karya.tools import next_sequential_id
+
+    clock, provider = FakeClock(FRI_11AM), ScriptedProvider()
+    engine = await _engine(clock, provider)
+    workflow = engine.workflows["restaurant.orders"]
+    ctx = engine.tool_context(
+        workflow, contact=ARJUN, thread_id=None, channel="whatsapp", event=None, run_id=None
+    )
+    stale = await engine.connectors.sheets.read_rows(ORDERS)  # both runs read this snapshot
+    first = next_sequential_id(ctx, stale, column="order_id", prefix="ord_")
+    second = next_sequential_id(ctx, stale, column="order_id", prefix="ord_")
+    assert (first, second) == ("ord_0003", "ord_0004")
+
+
+async def test_duplicate_order_id_resolves_to_the_customers_own_row() -> None:
+    clock, provider = FakeClock(FRI_11AM), ScriptedProvider()
+    engine = await _engine(clock, provider)
+    await _manual_order(engine, "ord_0009", MALLORY)
+    await _manual_order(engine, "ord_0009", ARJUN)
+    provider.queue(_call("confirm_takeaway_order", order_id="ord_0009"), {"text": "ok"})
+    result = await _say(engine, clock, ARJUN, "confirm my order ord_0009")
+    provider.queue({"text": "NO_REPLY"})
+    approved = await engine.approve(result.approval_ids[0])
+    assert approved.status == "executed"
+    rows = await engine.connectors.sheets.find_rows(ORDERS, order_id="ord_0009")
+    assert [r.values["status"] for r in rows] == ["awaiting_confirmation", "confirmed"]
+
+    # two rows with the same id for the same customer: refused, not guessed
+    await _manual_order(engine, "ord_0010", ARJUN)
+    await _manual_order(engine, "ord_0010", ARJUN)
+    provider.queue(_call("confirm_takeaway_order", order_id="ord_0010"), {"text": "ok"})
+    result = await _say(engine, clock, ARJUN, "confirm my order ord_0010")
+    provider.queue({"text": "NO_REPLY"})
+    assert (await engine.approve(result.approval_ids[0])).status == "failed"
 
 
 async def test_discount_is_money_and_always_needs_the_owner() -> None:

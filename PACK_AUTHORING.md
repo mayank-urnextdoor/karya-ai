@@ -53,6 +53,10 @@ Built-in packs only need a module in `karya.packs` that defines `PACK`.
      "appointment_reminder")` or `"message_type"` in the `send_message` input) so WhatsApp
      can use the matching approved template; reuse a name from
      `karya.outbound.MESSAGE_TYPES` where one fits;
+   - number new rows with `next_sequential_id(ctx, rows, column="order_id",
+     prefix="ord_")` from `karya.tools`, never `len(rows) + 1` (that repeats an id once a
+     row is deleted or two runs add rows at once). When looking a row up by id for a
+     customer, keep only *their* rows and refuse if more than one matches;
    - return small, JSON-friendly dicts (local times as `HH:MM`, dates as ISO).
 5. **Workflows**:
    - `on_message(keywords=..., intents=..., default=...)` for conversations. Include the
