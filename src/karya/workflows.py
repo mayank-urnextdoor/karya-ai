@@ -169,6 +169,9 @@ class Router:
     Order for messages: keyword match (most hits, then priority) -> thread stickiness ->
     optional LLM intent classification -> default workflow. Domain events match
     :class:`OnEvent` triggers by type.
+
+    ``is_enabled`` (optional) is consulted on every lookup so a workflow switched off at
+    runtime (e.g. from the dashboard) is skipped by routing, events and the scheduler.
     """
 
     def __init__(
@@ -177,20 +180,27 @@ class Router:
         *,
         db: Database | None = None,
         classifier: IntentClassifier | None = None,
+        is_enabled: Callable[[str], bool] | None = None,
     ) -> None:
         self.workflows = list(workflows)
         self.db = db
         self.classifier = classifier
+        self.is_enabled = is_enabled
+
+    def _active(self) -> list[Workflow]:
+        if self.is_enabled is None:
+            return self.workflows
+        return [w for w in self.workflows if self.is_enabled(w.name)]
 
     def for_event_type(self, event_type: str) -> list[Workflow]:
         return [
             w
-            for w in self.workflows
+            for w in self._active()
             if isinstance(w.trigger, OnEvent) and w.trigger.type == event_type
         ]
 
     def scheduled(self) -> list[Workflow]:
-        return [w for w in self.workflows if isinstance(w.trigger, OnSchedule)]
+        return [w for w in self._active() if isinstance(w.trigger, OnSchedule)]
 
     async def route(self, event: Event, *, now: datetime | None = None) -> Route | None:
         if event.type != "message":
@@ -199,7 +209,7 @@ class Router:
 
         candidates = [
             w
-            for w in self.workflows
+            for w in self._active()
             if isinstance(w.trigger, OnMessage) and w.trigger.accepts_channel(event.channel)
         ]
         scored = []
