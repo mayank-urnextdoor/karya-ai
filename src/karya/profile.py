@@ -119,7 +119,6 @@ class ComplianceSettings(BaseModel):
     reactive_window_minutes: int = Field(default=60, ge=0)
     """A delayed reply (``proactive="auto"``: approvals, resumed runs, dashboard replies)
     counts as reactive only if the contact wrote within this many minutes."""
-    redact_pii_in_logs: bool = True
 
 
 class BusinessProfile(BaseModel):

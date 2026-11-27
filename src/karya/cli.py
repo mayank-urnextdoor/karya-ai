@@ -24,7 +24,7 @@ from rich.table import Table
 
 from karya.bootstrap import MissingAPIKeyError, build_engine, default_registry, make_provider
 from karya.clock import SystemClock
-from karya.compliance import install_log_redaction
+from karya.compliance import install_log_redaction, uvicorn_log_config
 from karya.connectors.fakes import SentMessage
 from karya.demo import DemoError, load_demo, run_demo
 from karya.engine import ApprovalError, Engine
@@ -277,7 +277,13 @@ def run(
     dashboard = getattr(application.state, "dashboard_path", None)
     if dashboard:
         console.print(f"Owner dashboard: http://{host}:{port}{dashboard}/")
-    uvicorn.run(application, host=host, port=port, log_level="info" if verbose else "warning")
+    uvicorn.run(
+        application,
+        host=host,
+        port=port,
+        log_level="info" if verbose else "warning",
+        log_config=uvicorn_log_config(),
+    )
 
 
 def _load_or_exit(config: Path) -> KaryaConfig:

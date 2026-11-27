@@ -2,7 +2,8 @@
 
 Routes
 ------
-``GET  /health``                        liveness + loaded packs/workflows (public)
+``GET  /health``                        liveness only: ``{"status": "ok"}`` (public)
+``GET  /health/details``                business, loaded packs and workflows (admin)
 ``/webhooks/<connector>/...``           routers contributed by connectors (public; each
                                         connector verifies its own provider signatures)
 ``POST /simulator/messages``            send a message as a customer (admin)
@@ -124,7 +125,12 @@ def create_app(
     admin = [Depends(require_admin)]
 
     @app.get("/health")
-    async def health() -> dict[str, Any]:
+    async def health() -> dict[str, str]:
+        # Public: says nothing about the business, packs or workflows.
+        return {"status": "ok"}
+
+    @app.get("/health/details", dependencies=admin)
+    async def health_details() -> dict[str, Any]:
         return {
             "status": "ok",
             "business": engine.profile.name,

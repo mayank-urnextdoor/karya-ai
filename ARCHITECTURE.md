@@ -417,6 +417,7 @@ classify_consent(text, settings) -> "opt_out" | "opt_in" | None   # short messag
 in_quiet_hours(moment, profile, settings) -> bool
 next_allowed_send_time(moment, profile, settings) -> datetime
 redact(text) -> str; RedactingFilter; install_log_redaction(handler=None)
+uvicorn_log_config() -> dict      # uvicorn's logging config with RedactingFilter added
 
 class OutboundGateway:
     async send(contact, text, *, channel, proactive: bool | "auto", thread_id=None,
@@ -551,6 +552,11 @@ packs and connectors get them without extra code.
   (highest id in the sheet or handed out before, plus one; never `len(rows) + 1`), and
   ownership lookups filter rows by owner and refuse an id that matches more than one of
   the customer's rows instead of taking the first.
+- **Nothing public to learn, nothing personal in logs.** `GET /health` returns only
+  `{"status": "ok"}`; the business name, packs and workflows are at `GET /health/details`
+  behind the admin token. `karya run` installs `RedactingFilter` on the root handlers and,
+  through `uvicorn_log_config()`, on uvicorn's own error and access log handlers (request
+  paths can contain phone numbers). Redaction is always on.
 - **Inbox robustness.** The email connector parses each header defensively and flags mail
   it still cannot process with `$KaryaFailed` (audited as `email.unprocessable`), so bad
   mail can never block the mail behind it.

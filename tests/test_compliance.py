@@ -80,3 +80,28 @@ def test_redacting_filter_on_log_records() -> None:
     )
     RedactingFilter().filter(record)
     assert record.getMessage() == "send to [phone ..10]"
+
+
+def test_uvicorn_loggers_redact_pii(capsys: pytest.CaptureFixture[str]) -> None:
+    import logging.config
+
+    from karya.compliance import uvicorn_log_config
+
+    logging.config.dictConfig(uvicorn_log_config())
+    try:
+        logging.getLogger("uvicorn.error").error("webhook from +91 98765 43210 failed")
+        logging.getLogger("uvicorn.access").info(
+            '%s - "%s %s HTTP/%s" %d',
+            "127.0.0.1:5000",
+            "GET",
+            "/dashboard/conversations/whatsapp:phone:+919876543210",
+            "1.1",
+            200,
+        )
+        out = capsys.readouterr()
+    finally:
+        for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+            logging.getLogger(name).handlers.clear()
+    assert "98765" not in out.err and "[phone ..10]" in out.err
+    assert "9876543210" not in out.out and "/dashboard/conversations/" in out.out
+    assert "200" in out.out  # the access line is still formatted normally

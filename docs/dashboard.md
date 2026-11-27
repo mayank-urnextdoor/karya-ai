@@ -82,6 +82,10 @@ Every form also works without JavaScript (plain POST and redirect).
   `static/htmx.LICENSE`) with `eval` disabled.
 * Customer text is untrusted and always rendered through Jinja2 autoescaping.
 
+`GET /health` is public but only says `{"status": "ok"}`; `GET /health/details`
+(admin token) lists the business, packs and workflows. Server logs, including uvicorn's
+access log, have phone numbers, emails and ID numbers masked.
+
 Put karya behind HTTPS (a reverse proxy such as Caddy or nginx) before exposing it beyond
 `127.0.0.1`.
 

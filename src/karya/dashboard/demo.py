@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from karya.app import create_app
 from karya.bootstrap import build_engine, default_registry
 from karya.clock import FakeClock
+from karya.compliance import uvicorn_log_config
 from karya.engine import Engine
 from karya.events import Contact, Event
 from karya.llm.base import LLMRequest, LLMResponse, Usage
@@ -293,7 +294,7 @@ def main() -> None:  # pragma: no cover - manual entry point
     print(f"karya dashboard demo: http://{host}:{port}/dashboard/")
     if "KARYA_ADMIN_TOKEN" not in os.environ:
         print(f"sign in with this one-time token: {token}")
-    uvicorn.run(app, host=host, port=port, log_level="warning")
+    uvicorn.run(app, host=host, port=port, log_level="warning", log_config=uvicorn_log_config())
 
 
 if __name__ == "__main__":  # pragma: no cover

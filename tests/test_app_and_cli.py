@@ -17,8 +17,10 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
 def test_health_is_public_and_admin_needs_token(make_engine: EngineFactory) -> None:
     with TestClient(create_app(make_engine(), admin_token=TOKEN)) as client:
-        health = client.get("/health").json()
-        assert health["status"] == "ok" and "testpack.support" in health["workflows"]
+        assert client.get("/health").json() == {"status": "ok"}  # nothing about the business
+        assert client.get("/health/details").status_code == 401
+        details = client.get("/health/details", headers=AUTH).json()
+        assert details["business"] == "Test Shop" and "testpack.support" in details["workflows"]
         assert client.get("/approvals").status_code == 401
         assert client.get("/approvals", headers={"Authorization": "Bearer nope"}).status_code == 401
         assert client.get("/approvals", headers=AUTH).json() == []

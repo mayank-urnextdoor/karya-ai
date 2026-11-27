@@ -6,11 +6,12 @@ outbound gateway (:mod:`karya.outbound`) wire them together.
 
 from __future__ import annotations
 
+import copy
 import logging
 import re
 import unicodedata
 from datetime import datetime, time, timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from karya.profile import BusinessProfile, ComplianceSettings
 
@@ -22,6 +23,7 @@ __all__ = [
     "next_allowed_send_time",
     "normalize",
     "redact",
+    "uvicorn_log_config",
 ]
 
 _PHONE = re.compile(r"(?<![\w+])(?:\+?\d[\d\s-]{8,}\d)(?!\w)")
@@ -90,12 +92,36 @@ def redact(text: str) -> str:
 
 
 class RedactingFilter(logging.Filter):
-    """A logging filter that redacts PII from the rendered message."""
+    """A logging filter that redacts PII from the rendered message.
+
+    uvicorn's access formatter needs the record's ``args`` tuple (client, method, path,
+    ...), so for those records each string argument is redacted in place instead.
+    """
 
     def filter(self, record: logging.LogRecord) -> bool:
+        if record.name == "uvicorn.access" and isinstance(record.args, tuple):
+            record.args = tuple(redact(a) if isinstance(a, str) else a for a in record.args)
+            return True
         record.msg = redact(record.getMessage())
         record.args = None
         return True
+
+
+def uvicorn_log_config() -> dict[str, Any]:
+    """uvicorn's default logging config with :class:`RedactingFilter` on its handlers.
+
+    uvicorn installs its own handlers (not the root ones) for ``uvicorn.error`` and the
+    access log, so :func:`install_log_redaction` does not reach them; pass this as
+    ``uvicorn.run(..., log_config=uvicorn_log_config())``. Request paths can carry phone
+    numbers (dashboard conversation URLs), so the access log needs it too.
+    """
+    from uvicorn.config import LOGGING_CONFIG
+
+    config = copy.deepcopy(LOGGING_CONFIG)
+    config.setdefault("filters", {})["redact"] = {"()": RedactingFilter}
+    for handler in config["handlers"].values():
+        handler["filters"] = [*handler.get("filters", []), "redact"]
+    return config
 
 
 def install_log_redaction(handler: logging.Handler | None = None) -> None:
