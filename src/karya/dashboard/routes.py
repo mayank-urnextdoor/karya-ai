@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote
@@ -42,7 +42,6 @@ DASHBOARD_PREFIX = "/dashboard"
 HERE = Path(__file__).parent
 MAX_FORM_BYTES = 64 * 1024
 SIMULATOR_CONTACT = Contact(phone="+919000000999", name="Test customer")
-REACTIVE_WINDOW = timedelta(hours=24)
 
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
@@ -388,17 +387,14 @@ def _router(engine: Engine, store: SessionStore) -> APIRouter:
             notice = ("error", "This conversation has no customer to reply to.")
         else:
             contact = ctx["contact"]
-            # A reply soon after the customer wrote is reactive; otherwise (and always for
-            # opted-out customers) it is proactive, so the gateway applies opt-out and
-            # quiet hours exactly as it does for the assistant.
-            proactive = contact.opted_out or not views.recent_inbound(
-                engine, thread_id, REACTIVE_WINDOW
-            )
+            # Same rule as every delayed send: reactive only if the customer wrote within
+            # compliance.reactive_window_minutes, otherwise proactive (quiet hours apply);
+            # nothing reaches an opted-out customer.
             outcome = await engine.outbound.send(
                 contact.to_contact(),
                 text,
                 channel=ctx["channel"],
-                proactive=proactive,
+                proactive="auto",
                 thread_id=thread_id,
                 workflow="owner",
             )

@@ -35,7 +35,7 @@ Jinja2 installed it is skipped automatically and the JSON owner API keeps workin
 | | `POST /dashboard/approvals/{id}/approve` `/edit` `/reject` | Calls `Engine.approve` / `Engine.reject` (actor `owner:dashboard`), so the tool really runs or is discarded. |
 | Conversations | `GET /dashboard/conversations` | Threads with channel, last message, opted-out and waiting badges. |
 | Thread | `GET /dashboard/conversations/{thread_id}` | Messages, each agent run's tool steps collapsed, and a reply box. |
-| | `POST /dashboard/reply/{thread_id}` | Sends through `OutboundGateway`: replies within 24 h of the customer's last message are reactive; anything else, and anything to an opted-out customer, is proactive, so opt-outs block it and quiet hours queue it. |
+| | `POST /dashboard/reply/{thread_id}` | Sends through `OutboundGateway` with `proactive="auto"`, the same rule as approved replies: a reply within `compliance.reactive_window_minutes` (default 60) of the customer's last message is reactive; anything later is proactive, so quiet hours queue it. Nothing is sent to an opted-out customer. |
 | Activity: runs | `GET /dashboard/runs` | Recent runs with status, steps, tokens and estimated cost. |
 | Activity: audit | `GET /dashboard/audit?action=approval.&actor=owner:dashboard` | Audit log, newest first, filterable by kind and actor. |
 | Workflows | `GET /dashboard/workflows` | Per pack: trigger in plain words, what it asks you about first and what it does on its own, next scheduled run, on/off switch. |

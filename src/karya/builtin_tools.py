@@ -90,7 +90,7 @@ async def escalate_to_owner(ctx: ToolContext, args: EscalateInput) -> dict[str, 
         contact,
         args.draft_reply,
         channel=ctx.channel,
-        proactive=False,
+        proactive="auto",  # runs when the owner approves, possibly hours later
         thread_id=ctx.thread_id,
         run_id=ctx.run_id,
         workflow=ctx.workflow,

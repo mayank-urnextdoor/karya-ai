@@ -46,7 +46,9 @@ Built-in packs only need a module in `karya.packs` that defines `PACK`.
      orders/bookings (compare with `ctx.require_contact()`), and use the same error for
      "missing" and "not yours";
    - send only through `ctx.outbound.send(...)` or the built-in `send_message` /
-     `escalate_to_owner` tools, never a connector directly;
+     `escalate_to_owner` tools, never a connector directly. A send that only happens after
+     the owner approves uses `proactive="auto"` (not `False`): the owner may approve hours
+     later, when quiet hours apply again. Opted-out contacts never receive anything;
    - give every proactive send a `message_type` (`ctx.outbound.send(..., message_type=
      "appointment_reminder")` or `"message_type"` in the `send_message` input) so WhatsApp
      can use the matching approved template; reuse a name from

@@ -316,6 +316,15 @@ class MessageRepo(_Repo):
             )
         return [self._from_row(r) for r in rows]
 
+    def last_inbound_at(self, contact_id: int) -> datetime | None:
+        """When ``contact_id`` last sent us a message (any thread, any channel)."""
+        row = self._db.query_one(
+            """SELECT created_at FROM messages WHERE contact_id = ? AND direction = 'in'
+               ORDER BY id DESC LIMIT 1""",
+            (contact_id,),
+        )
+        return _dt(row["created_at"]) if row else None
+
     def count_outbound_since(self, contact_id: int, since: datetime) -> int:
         row = self._db.query_one(
             """SELECT COUNT(*) AS n FROM messages WHERE contact_id = ? AND direction = 'out'

@@ -3,14 +3,20 @@
 Nothing in karya calls :meth:`Connector.send` directly; it goes through
 :class:`OutboundGateway.send`, which applies, in order:
 
-1. **Opt-out** - proactive messages to opted-out contacts are blocked.
-2. **Rate limit** - at most ``max_outbound_per_contact_per_hour`` messages per contact.
-3. **Quiet hours** - proactive messages during quiet hours are queued in the outbox and
+1. **Opt-out** - nothing is sent to an opted-out contact except the opt-out
+   confirmation itself (``consent_reply=True``).
+2. **Quiet hours** - proactive messages during quiet hours are queued in the outbox and
    delivered by the scheduler when quiet hours end.
+3. **Rate limit** - at most ``max_outbound_per_contact_per_hour`` messages per contact.
 
 *Proactive* means the business starts the conversation (reminders, feedback requests).
-Replies to a message the customer just sent are *reactive*: they skip quiet hours and
-are allowed for opted-out contacts, because the customer asked a question.
+Replies to a message the customer just sent are *reactive*: they skip quiet hours.
+
+``proactive="auto"`` is for anything that may go out long after the customer wrote: a
+reply released by an owner approval, a resumed run, a manual dashboard reply. It counts
+as reactive only when the contact sent an inbound message within
+``compliance.reactive_window_minutes`` (default 60), see
+:meth:`OutboundGateway.is_reactive`; otherwise it is proactive and quiet hours apply.
 
 ``message_type`` (optional) says what kind of message this is, e.g.
 ``appointment_reminder`` or ``marketing``. It travels in ``OutboundMessage.metadata`` so a
@@ -103,26 +109,31 @@ class OutboundGateway:
         text: str,
         *,
         channel: str,
-        proactive: bool,
+        proactive: bool | Literal["auto"],
         thread_id: str | None = None,
         run_id: int | None = None,
         workflow: str | None = None,
         subject: str | None = None,
         message_type: str | None = None,
         metadata: Mapping[str, Any] | None = None,
+        consent_reply: bool = False,
     ) -> SendOutcome:
         """Send ``text`` to ``contact`` subject to the rules above.
 
         ``message_type`` and ``metadata`` are passed to the connector in
         ``OutboundMessage.metadata`` (template selection, template parameters).
+        ``consent_reply`` marks the engine's opt-out/opt-in confirmation, the only message
+        an opted-out contact can receive.
         """
         check_message_type(message_type)
         record = self.db.contacts.upsert(contact)
         thread = thread_id or f"{channel}:{contact.key}"
         now = self.clock.now()
 
-        if proactive and record.opted_out:
+        if record.opted_out and not consent_reply:
             return self._blocked(record, channel, "opted_out", workflow)
+        if proactive == "auto":
+            proactive = not self.is_reactive(record)
 
         if proactive and in_quiet_hours(now, self.profile, self.compliance):
             when = next_allowed_send_time(now, self.profile, self.compliance)
@@ -159,6 +170,15 @@ class OutboundGateway:
             proactive=proactive,
             metadata=_metadata(message_type, metadata),
         )
+
+    def is_reactive(self, record: ContactRecord) -> bool:
+        """True when ``record`` is not opted out and wrote to us within the reactive window
+        (``compliance.reactive_window_minutes``). Decides ``proactive="auto"``."""
+        if record.opted_out:
+            return False
+        last = self.db.messages.last_inbound_at(record.id)
+        window = timedelta(minutes=self.compliance.reactive_window_minutes)
+        return last is not None and self.clock.now() - last <= window
 
     async def flush_outbox(self) -> list[SendOutcome]:
         """Deliver queued proactive messages whose ``not_before`` has passed."""

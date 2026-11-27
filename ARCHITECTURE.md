@@ -411,16 +411,26 @@ next_allowed_send_time(moment, profile, settings) -> datetime
 redact(text) -> str; RedactingFilter; install_log_redaction(handler=None)
 
 class OutboundGateway:
-    async send(contact, text, *, channel, proactive, thread_id=None, run_id=None,
-               workflow=None, subject=None, message_type=None, metadata=None) -> SendOutcome
+    async send(contact, text, *, channel, proactive: bool | "auto", thread_id=None,
+               run_id=None, workflow=None, subject=None, message_type=None, metadata=None,
+               consent_reply=False) -> SendOutcome
+    is_reactive(record: ContactRecord) -> bool   # wrote within reactive_window_minutes
     async flush_outbox() -> list[SendOutcome]
     async notify_owner(text) -> SendOutcome | None
 SendOutcome(status: "sent" | "deferred" | "blocked" | "failed", reason, channel, message_id, outbox_id)
 ```
 
-Order of checks: opt-out (proactive only) -> quiet hours (proactive only; queued to the
-outbox) -> rate limit (all outbound) -> connector. Inbound consent commands are handled
-before routing and never reach the model.
+Order of checks: opt-out (everything except the engine's opt-out confirmation,
+`consent_reply=True`) -> quiet hours (proactive only; queued to the outbox) -> rate limit
+(all outbound) -> connector. Inbound consent commands are handled before routing and never
+reach the model.
+
+`proactive="auto"` is for sends that may happen long after the customer wrote: the
+`escalate_to_owner` reply and pack tools such as `confirm_takeaway_order` (both run when
+the owner approves), a resumed run's reply and manual dashboard replies. It counts as
+reactive only if the contact sent a message within `compliance.reactive_window_minutes`
+(default 60), otherwise it is proactive and quiet hours apply. Pack tools whose sends need
+approval should use `"auto"` rather than `False`.
 
 **Message types.** `message_type` (`[a-z0-9_]`, max 40) says what kind of message a send
 is; it reaches the connector as `OutboundMessage.metadata["message_type"]` (with any
@@ -504,6 +514,10 @@ packs and connectors get them without extra code.
   chosen by the sender. `karya.prompts.safe_display_name` removes control characters and
   line breaks, the `[karya]` marker and `<>[]{}`, collapses whitespace and caps the name at
   40 characters before `turn_header` puts it, quoted, on the trusted line.
+- **Opt-out is absolute; late replies are proactive.** Nothing but the opt-out
+  confirmation reaches an opted-out contact, whatever path the send takes (immediate reply,
+  approval, resumed run, dashboard). Sends that wait for the owner use `proactive="auto"`,
+  so a reply approved the next morning respects quiet hours (section 10).
 - **Inbox robustness.** The email connector parses each header defensively and flags mail
   it still cannot process with `$KaryaFailed` (audited as `email.unprocessable`), so bad
   mail can never block the mail behind it.

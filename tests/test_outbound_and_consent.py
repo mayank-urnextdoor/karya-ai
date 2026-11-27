@@ -27,9 +27,10 @@ async def test_stop_opts_out_and_blocks_proactive(
 
     outcome = await engine.outbound.send(CUSTOMER, "promo", channel="whatsapp", proactive=True)
     assert (outcome.status, outcome.reason) == ("blocked", "opted_out")
-    # but a reactive reply to a new question is still allowed
+    # nothing but the opt-out confirmation reaches an opted-out contact, not even a reply
     reply = await engine.outbound.send(CUSTOMER, "answer", channel="whatsapp", proactive=False)
-    assert reply.delivered
+    assert (reply.status, reply.reason) == ("blocked", "opted_out")
+    assert sent_texts(registry) == [OPT_OUT_REPLY]
     assert "consent.opt_out" in [e.action for e in engine.db.audit.list_all()]
 
 

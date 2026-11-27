@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 from croniter import croniter
@@ -504,14 +504,3 @@ def _trigger(wf: Workflow, now_local: datetime) -> tuple[str, str | None, dateti
     if isinstance(trig, OnEvent):
         return f"When '{trig.type}' happens", None, None
     return "Unknown trigger", None, None  # pragma: no cover
-
-
-def recent_inbound(engine: Engine, thread_id: str, within: timedelta) -> bool:
-    row = engine.db.query_one(
-        """SELECT created_at FROM messages WHERE thread_id = ? AND direction = 'in'
-           ORDER BY id DESC LIMIT 1""",
-        (thread_id,),
-    )
-    if row is None:
-        return False
-    return engine.clock.now() - datetime.fromisoformat(row["created_at"]) <= within

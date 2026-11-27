@@ -518,7 +518,7 @@ async def confirm_takeaway_order(ctx: ToolContext, args: OrderRef) -> dict[str, 
         contact,
         text,
         channel=ctx.channel or "whatsapp",
-        proactive=False,  # the customer asked for this order a moment ago
+        proactive="auto",  # sent when the owner approves, which may be much later
         thread_id=ctx.thread_id,
         run_id=ctx.run_id,
         workflow=ctx.workflow,

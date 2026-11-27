@@ -243,6 +243,7 @@ class Engine:
                     channel=event.channel,
                     proactive=False,
                     thread_id=event.thread_id,
+                    consent_reply=True,
                 )
             )
             return result
@@ -606,7 +607,7 @@ class Engine:
                 ctx.contact,
                 reply,
                 channel=ctx.channel,
-                proactive=False,
+                proactive="auto",  # the owner may decide hours later
                 thread_id=ctx.thread_id,
                 run_id=approval.run_id,
                 workflow=workflow.name,

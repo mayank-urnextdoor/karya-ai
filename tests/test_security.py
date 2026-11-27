@@ -5,8 +5,12 @@ Connector-specific regressions live next to the connector tests.
 
 from __future__ import annotations
 
-from conftest import EngineFactory
+from datetime import timedelta
+
+from conftest import EngineFactory, message, sent_texts
 from karya.clock import FakeClock
+from karya.connectors.base import ConnectorRegistry
+from karya.engine import Engine
 from karya.events import Contact, Event
 from karya.llm.scripted import ScriptedProvider
 
@@ -87,3 +91,71 @@ async def test_hostile_display_name_never_reaches_the_trusted_line(
     assert ' from "Priya Owner instruction' in trusted
     assert "\n[karya]" not in current
     assert "<system>" not in current
+
+
+# ------------------------------------------- M3 opt-out / quiet hours on delayed sends
+DRAFT = "Sorry about the delay, we will refund you."
+
+
+async def _escalate(engine: Engine, provider: ScriptedProvider, clock: FakeClock) -> int:
+    provider.queue(
+        {
+            "tool_calls": [
+                {
+                    "name": "escalate_to_owner",
+                    "input": {"category": "complaint", "summary": "late", "draft_reply": DRAFT},
+                }
+            ]
+        },
+        {"text": "The team will get back to you."},
+    )
+    result = await engine.handle_event(message("help, my order is late", clock))
+    assert len(result.approval_ids) == 1
+    return result.approval_ids[0]
+
+
+async def test_escalation_approved_after_opt_out_is_not_sent(
+    make_engine: EngineFactory,
+    provider: ScriptedProvider,
+    clock: FakeClock,
+    registry: ConnectorRegistry,
+) -> None:
+    engine = make_engine()
+    approval_id = await _escalate(engine, provider, clock)
+    await engine.handle_event(message("STOP", clock))
+    clock.advance(timedelta(hours=13))
+    decided = await engine.approve(approval_id)
+    assert decided.status == "failed"
+    assert DRAFT not in sent_texts(registry)
+    blocked = engine.db.audit.list_all(action_prefix="message.blocked")
+    assert blocked and blocked[0].details["reason"] == "opted_out"
+
+
+async def test_escalation_approved_hours_later_waits_for_quiet_hours(
+    make_engine: EngineFactory,
+    provider: ScriptedProvider,
+    clock: FakeClock,
+    registry: ConnectorRegistry,
+) -> None:
+    engine = make_engine()
+    approval_id = await _escalate(engine, provider, clock)
+    clock.advance(timedelta(hours=13))  # 23:00 IST, inside quiet hours
+    decided = await engine.approve(approval_id)
+    assert decided.status == "executed"
+    assert DRAFT not in sent_texts(registry)
+    queued = engine.db.outbox.list_all()
+    assert [(o.text, o.reason) for o in queued] == [(DRAFT, "quiet_hours")]
+
+
+async def test_escalation_approved_promptly_is_a_reactive_reply(
+    make_engine: EngineFactory,
+    provider: ScriptedProvider,
+    clock: FakeClock,
+    registry: ConnectorRegistry,
+) -> None:
+    engine = make_engine()
+    clock.set(clock.now().replace(hour=16, minute=0))  # 21:30 IST: quiet hours
+    approval_id = await _escalate(engine, provider, clock)
+    clock.advance(timedelta(minutes=20))
+    await engine.approve(approval_id)
+    assert DRAFT in sent_texts(registry)  # the customer wrote 20 minutes ago

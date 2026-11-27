@@ -42,6 +42,10 @@ agent can tell the guest (or reply `NO_REPLY` when the confirmation was already 
 - **Ownership**: reservations and orders are matched on the sender's phone/email; "not
   yours" and "missing" return the same error. `fetch_guest_review` refuses customer
   contexts and is not on any customer workflow.
+- **Order confirmations** (`confirm_takeaway_order`) go out when the owner approves, with
+  `proactive="auto"`: if the customer has not written in the last hour (by default), the
+  confirmation is treated as proactive and waits for quiet hours to end; an opted-out
+  customer never receives it.
 - **Proactive sends**: replies to WhatsApp feedback are proactive, so opt-out and quiet
   hours apply (the English demo shows a reply held overnight; the Hinglish demo shows one
   blocked after "band karo"). Public review replies are only marked `ready_to_post`.

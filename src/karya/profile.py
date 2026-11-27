@@ -110,6 +110,9 @@ class ComplianceSettings(BaseModel):
     opt_in_keywords: list[str] = Field(default_factory=lambda: ["start", "subscribe", "shuru karo"])
     quiet_hours: QuietHours = Field(default_factory=QuietHours)
     max_outbound_per_contact_per_hour: int = 10
+    reactive_window_minutes: int = Field(default=60, ge=0)
+    """A delayed reply (``proactive="auto"``: approvals, resumed runs, dashboard replies)
+    counts as reactive only if the contact wrote within this many minutes."""
     redact_pii_in_logs: bool = True
 
 
