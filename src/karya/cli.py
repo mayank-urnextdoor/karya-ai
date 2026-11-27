@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import shutil
+import sys
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -359,7 +360,25 @@ def approvals_reject(
     console.print(f"approval #{decided.id}: {decided.status}")
 
 
+def _utf8_streams() -> None:
+    """Write stdout/stderr as UTF-8 so Hindi (Devanagari) text never crashes the CLI.
+
+    Windows consoles and pipes often default to a legacy code page such as cp1252, which
+    cannot encode Devanagari; printing a Hindi reply then raised ``UnicodeEncodeError``.
+    ``errors="replace"`` keeps any remaining unencodable character from being fatal.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is None:
+            continue
+        try:
+            reconfigure(encoding="utf-8", errors="replace")
+        except (OSError, ValueError):  # pragma: no cover - detached or exotic streams
+            continue
+
+
 def main() -> None:
+    _utf8_streams()
     app()
 
 
