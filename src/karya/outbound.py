@@ -11,13 +11,21 @@ Nothing in karya calls :meth:`Connector.send` directly; it goes through
 *Proactive* means the business starts the conversation (reminders, feedback requests).
 Replies to a message the customer just sent are *reactive*: they skip quiet hours and
 are allowed for opted-out contacts, because the customer asked a question.
+
+``message_type`` (optional) says what kind of message this is, e.g.
+``appointment_reminder`` or ``marketing``. It travels in ``OutboundMessage.metadata`` so a
+channel can act on it: the WhatsApp connector picks the approved template configured for
+that type (``connectors.whatsapp.templates.<type>``) when it has to send outside the 24-hour
+service window, falling back to ``default``. See :data:`MESSAGE_TYPES`.
 """
 
 from __future__ import annotations
 
 import logging
+import re
+from collections.abc import Mapping
 from datetime import timedelta
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 
@@ -29,9 +37,36 @@ from karya.models import ContactRecord
 from karya.profile import BusinessProfile, ComplianceSettings
 from karya.storage import Database
 
-__all__ = ["OutboundGateway", "SendOutcome"]
+__all__ = ["MESSAGE_TYPES", "OutboundGateway", "SendOutcome", "check_message_type"]
 
 log = logging.getLogger("karya.outbound")
+
+MESSAGE_TYPES: dict[str, str] = {
+    "appointment_reminder": "reminder of a booked appointment, visit or reservation",
+    "fee_reminder": "fee or instalment due (education)",
+    "payment_reminder": "unpaid invoice or bill",
+    "deadline_reminder": "upcoming compliance or filing deadline",
+    "order_update": "status of an order the customer placed",
+    "delivery_update": "delivery attempt, failure or reschedule",
+    "back_in_stock": "an item the customer asked about is available again",
+    "feedback_request": "asking for feedback or a review after a visit",
+    "review_reply": "reply to a review the customer left",
+    "announcement": "operational notice (holiday, schedule change)",
+    "staff_update": "message to staff (riders, teachers)",
+    "owner_alert": "notification to the business owner",
+    "marketing": "promotional or re-engagement message",
+}
+"""Message types the built-in packs use, with what they mean. Packs may use other
+``[a-z0-9_]`` names; a connector without a matching template uses its ``default``."""
+
+_MESSAGE_TYPE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+
+
+def check_message_type(value: str | None) -> str | None:
+    """Validate a message type name (``None`` passes)."""
+    if value is not None and not _MESSAGE_TYPE.match(value):
+        raise ValueError(f"invalid message_type {value!r}: use [a-z0-9_], max 40 characters")
+    return value
 
 
 class SendOutcome(BaseModel):
@@ -73,7 +108,15 @@ class OutboundGateway:
         run_id: int | None = None,
         workflow: str | None = None,
         subject: str | None = None,
+        message_type: str | None = None,
+        metadata: Mapping[str, Any] | None = None,
     ) -> SendOutcome:
+        """Send ``text`` to ``contact`` subject to the rules above.
+
+        ``message_type`` and ``metadata`` are passed to the connector in
+        ``OutboundMessage.metadata`` (template selection, template parameters).
+        """
+        check_message_type(message_type)
         record = self.db.contacts.upsert(contact)
         thread = thread_id or f"{channel}:{contact.key}"
         now = self.clock.now()
@@ -84,7 +127,13 @@ class OutboundGateway:
         if proactive and in_quiet_hours(now, self.profile, self.compliance):
             when = next_allowed_send_time(now, self.profile, self.compliance)
             item = self.db.outbox.enqueue(
-                record.id, channel, text, when, reason="quiet_hours", workflow=workflow
+                record.id,
+                channel,
+                text,
+                when,
+                reason="quiet_hours",
+                workflow=workflow,
+                message_type=message_type,
             )
             self.db.audit.record(
                 "system",
@@ -108,6 +157,7 @@ class OutboundGateway:
             workflow=workflow,
             subject=subject,
             proactive=proactive,
+            metadata=_metadata(message_type, metadata),
         )
 
     async def flush_outbox(self) -> list[SendOutcome]:
@@ -139,6 +189,7 @@ class OutboundGateway:
                 workflow=item.workflow,
                 subject=None,
                 proactive=True,
+                metadata=_metadata(item.message_type, None),
             )
             self.db.outbox.mark(item.id, "sent" if outcome.delivered else "blocked", outcome.reason)
             outcomes.append(outcome.model_copy(update={"outbox_id": item.id}))
@@ -150,7 +201,9 @@ class OutboundGateway:
         channel = self.profile.owner_channel
         if not (owner.phone or owner.email) or not self.connectors.has(channel):
             return None
-        receipt = await self.connectors.get(channel).send(owner, OutboundMessage(text=text))
+        receipt = await self.connectors.get(channel).send(
+            owner, OutboundMessage(text=text, metadata={"message_type": "owner_alert"})
+        )
         self.db.audit.record("system", "owner.notified", channel=channel, ok=receipt.ok)
         return SendOutcome(
             status="sent" if receipt.ok else "failed", channel=channel, reason=receipt.error
@@ -168,6 +221,7 @@ class OutboundGateway:
         workflow: str | None,
         subject: str | None,
         proactive: bool,
+        metadata: dict[str, Any] | None = None,
     ) -> SendOutcome:
         window_start = self.clock.now() - timedelta(hours=1)
         sent_recently = self.db.messages.count_outbound_since(record.id, window_start)
@@ -176,7 +230,10 @@ class OutboundGateway:
 
         connector = self.connectors.get(channel)
         receipt = await connector.send(
-            contact, OutboundMessage(text=text, subject=subject, thread_id=thread)
+            contact,
+            OutboundMessage(
+                text=text, subject=subject, thread_id=thread, metadata=dict(metadata or {})
+            ),
         )
         self.db.threads.touch(thread, record.id, channel)
         message = self.db.messages.add(
@@ -197,6 +254,7 @@ class OutboundGateway:
             workflow=workflow,
             chars=len(text),
             error=receipt.error,
+            message_type=(metadata or {}).get("message_type"),
         )
         if not receipt.ok:
             log.warning("send failed on %s: %s", channel, receipt.error)
@@ -218,3 +276,10 @@ class OutboundGateway:
         )
         log.info("blocked message to contact %s: %s", record.id, reason)
         return SendOutcome(status="blocked", reason=reason, channel=channel)
+
+
+def _metadata(message_type: str | None, extra: Mapping[str, Any] | None) -> dict[str, Any]:
+    data = dict(extra or {})
+    if message_type is not None:
+        data["message_type"] = message_type
+    return data

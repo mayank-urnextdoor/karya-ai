@@ -137,3 +137,4 @@ class OutboxItem(BaseModel):
     reason: str | None
     created_at: datetime
     workflow: str | None
+    message_type: str | None = None

@@ -131,6 +131,7 @@ async def send_reminders(wf: WorkflowContext) -> None:
         outcome = await wf.call_tool(
             "send_message",
             {
+                "message_type": "appointment_reminder",
                 "phone": event.attendee_phone,
                 "name": event.attendee_name,
                 "text": text,
@@ -197,7 +198,13 @@ async def rebooking_nudges(wf: WorkflowContext) -> None:
             ),
         )
         outcome = await wf.call_tool(
-            "send_message", {"phone": phone, "name": v.get("name") or None, "text": text}
+            "send_message",
+            {
+                "message_type": "marketing",
+                "phone": phone,
+                "name": v.get("name") or None,
+                "text": text,
+            },
         )
         ctx.kv.set(key, {"status": outcome.status, "approval_id": outcome.approval_id})
         proposed += 1
@@ -236,6 +243,7 @@ async def request_review(wf: WorkflowContext) -> None:
     outcome = await wf.call_tool(
         "send_message",
         {
+            "message_type": "feedback_request",
             "phone": v["phone"],
             "name": v.get("customer_name") or None,
             "text": text,

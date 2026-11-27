@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from karya.events import Contact
+from karya.outbound import check_message_type
 from karya.tools import ToolContext, ToolError, tool
 
 __all__ = [
@@ -24,6 +25,16 @@ class SendMessageInput(BaseModel):
     name: str | None = None
     text: str = Field(min_length=1, max_length=2000)
     channel: str | None = Field(default=None, description="Defaults to the current channel")
+    message_type: str | None = Field(
+        default=None,
+        description="Kind of message, e.g. appointment_reminder, fee_reminder, order_update, "
+        "marketing. Lets the channel pick the matching approved template.",
+    )
+
+    @field_validator("message_type")
+    @classmethod
+    def _valid_type(cls, value: str | None) -> str | None:
+        return check_message_type(value)
 
     @model_validator(mode="after")
     def _has_recipient(self) -> SendMessageInput:
@@ -46,6 +57,7 @@ async def send_message(ctx: ToolContext, args: SendMessageInput) -> dict[str, ob
         proactive=True,
         run_id=ctx.run_id,
         workflow=ctx.workflow,
+        message_type=args.message_type,
     )
     if outcome.status in ("blocked", "failed"):
         raise ToolError(f"message not sent ({outcome.status}: {outcome.reason})")

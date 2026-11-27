@@ -90,6 +90,7 @@ async def send_reminders(wf: WorkflowContext) -> None:
         outcome = await wf.call_tool(
             "send_message",
             {
+                "message_type": "appointment_reminder",
                 "phone": event.attendee_phone,
                 "email": event.attendee_email,
                 "name": event.attendee_name,
@@ -119,6 +120,7 @@ async def request_feedback(wf: WorkflowContext) -> None:
     outcome = await wf.call_tool(
         "send_message",
         {
+            "message_type": "feedback_request",
             "phone": done.output.get("phone") or None,
             "email": done.output.get("email") or None,
             "name": done.output.get("patient_name"),

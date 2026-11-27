@@ -48,11 +48,38 @@ connectors:
         name: karya_update
         language: en
         body_params: ["{name}", "{text}"]
-      reminder:
+      appointment_reminder:      # key = the message_type a pack sends with
         name: appointment_reminder
-        language: hi
-        body_params: ["{name}", "when"]
+        language: en
+        body_params: ["{name}", "{text}"]
+      marketing:
+        name: we_miss_you
+        language: en
+        body_params: ["{name}"]
 ```
+
+Template keys are **message types**. Every proactive send in the built-in packs carries one
+(`OutboundGateway.send(..., message_type=...)`, or `message_type` in the `send_message`
+tool input), and it reaches the connector as `OutboundMessage.metadata["message_type"]`:
+
+| message type | sent by |
+| --- | --- |
+| `appointment_reminder` | clinic, salon and real_estate reminders |
+| `feedback_request` | clinic feedback, salon review requests |
+| `fee_reminder` | coaching fee reminders |
+| `payment_reminder` | ca_firm invoice follow-ups |
+| `deadline_reminder` | ca_firm deadline reminders |
+| `order_update` | restaurant order confirmations |
+| `delivery_update` | logistics failed-delivery / reschedule requests |
+| `back_in_stock` | retail back-in-stock messages |
+| `review_reply` | restaurant replies to private reviews |
+| `announcement` | coaching batch announcements |
+| `staff_update` | logistics rider digests and POD requests, coaching doubts to teachers |
+| `marketing` | salon rebooking nudges, real_estate follow-ups |
+| `owner_alert` | owner notifications (approvals needed, alerts) |
+
+The full list with descriptions is `karya.outbound.MESSAGE_TYPES`. A type without a
+configured template falls back to `default`.
 
 `body_params` fills the template's `{{1}}`, `{{2}}`, ... in order: `{text}` is the outbound
 text, `{name}` is the contact's name, anything else is read from

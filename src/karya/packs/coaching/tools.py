@@ -530,6 +530,7 @@ async def coaching_route_doubt(ctx: ToolContext, args: DoubtInput) -> dict[str, 
         proactive=True,  # staff get quiet hours too; deferred doubts arrive in the morning
         run_id=ctx.run_id,
         workflow=ctx.workflow,
+        message_type="staff_update",
     )
     if outcome.status in ("blocked", "failed"):
         raise ToolError(f"could not reach the teacher ({outcome.reason}); escalate to the owner")
@@ -583,6 +584,7 @@ async def coaching_send_fee_reminder(ctx: ToolContext, args: FeeReminderInput) -
         proactive=True,
         run_id=ctx.run_id,
         workflow=ctx.workflow,
+        message_type="fee_reminder",
     )
     if outcome.status in ("blocked", "failed"):
         raise ToolError(f"reminder not sent ({outcome.status}: {outcome.reason})")
@@ -634,6 +636,7 @@ async def coaching_broadcast_announcement(
             proactive=True,
             run_id=ctx.run_id,
             workflow=ctx.workflow,
+            message_type="announcement",
         )
         if outcome.status in ("sent", "deferred"):
             ctx.kv.set(key, outcome.status)

@@ -175,7 +175,13 @@ async def notify_back_in_stock(wf: WorkflowContext) -> None:
         )
         outcome = await wf.call_tool(
             "send_message",
-            {"phone": phone, "name": entry.get("name") or None, "text": text, "channel": channel},
+            {
+                "message_type": "back_in_stock",
+                "phone": phone,
+                "name": entry.get("name") or None,
+                "text": text,
+                "channel": channel,
+            },
         )
         await wf.call_tool(
             "close_stock_waitlist_entry", {"sku": sku, "phone": phone, "status": "offered"}

@@ -200,7 +200,13 @@ async def handle_delivery_failed(wf: WorkflowContext) -> None:
         slots=", ".join(configured_slots(ctx)),
     )
     outcome = await wf.call_tool(
-        "send_message", {"phone": phone, "name": info["receiver_name"] or None, "text": text}
+        "send_message",
+        {
+            "message_type": "delivery_update",
+            "phone": phone,
+            "name": info["receiver_name"] or None,
+            "text": text,
+        },
     )
     ctx.kv.set(key, {"status": outcome.status, "output": outcome.output, "lang": lang})
     return None
@@ -256,7 +262,8 @@ async def send_driver_digest(wf: WorkflowContext) -> None:
             lines=lines,
         )
         outcome = await wf.call_tool(
-            "send_message", {"phone": phone, "name": name or None, "text": text}
+            "send_message",
+            {"message_type": "staff_update", "phone": phone, "name": name or None, "text": text},
         )
         ctx.kv.set(key, {"status": outcome.status, "count": len(mine)})
     return None
@@ -278,7 +285,12 @@ async def request_pod(wf: WorkflowContext) -> None:
     text = pick(POD_REQUEST, lang, name=_first_name(info["rider_name"]), awb=awb)
     outcome = await wf.call_tool(
         "send_message",
-        {"phone": info["rider_phone"], "name": info["rider_name"] or None, "text": text},
+        {
+            "message_type": "staff_update",
+            "phone": info["rider_phone"],
+            "name": info["rider_name"] or None,
+            "text": text,
+        },
     )
     ctx.kv.set(key, {"status": outcome.status})
     return None

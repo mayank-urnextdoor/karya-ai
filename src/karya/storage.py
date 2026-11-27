@@ -133,7 +133,8 @@ CREATE TABLE IF NOT EXISTS outbox (
     not_before TEXT NOT NULL,
     status TEXT NOT NULL,
     reason TEXT, workflow TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    message_type TEXT
 );
 CREATE TABLE IF NOT EXISTS schedule_state (
     workflow TEXT PRIMARY KEY,
@@ -635,12 +636,23 @@ class OutboxRepo(_Repo):
         *,
         reason: str,
         workflow: str | None,
+        message_type: str | None = None,
     ) -> OutboxItem:
         with self._db.tx() as cur:
             cur.execute(
                 """INSERT INTO outbox (contact_id, channel, text, not_before, status, reason,
-                   workflow, created_at) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)""",
-                (contact_id, channel, text, _ts(not_before), reason, workflow, self._now),
+                   workflow, created_at, message_type)
+                   VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?)""",
+                (
+                    contact_id,
+                    channel,
+                    text,
+                    _ts(not_before),
+                    reason,
+                    workflow,
+                    self._now,
+                    message_type,
+                ),
             )
             item_id = cur.lastrowid
         assert item_id is not None
@@ -680,6 +692,7 @@ class OutboxRepo(_Repo):
             reason=row["reason"],
             created_at=_dt_required(row["created_at"]),
             workflow=row["workflow"],
+            message_type=row["message_type"],
         )
 
 
@@ -712,6 +725,7 @@ class Database:
         if self.path != ":memory:":
             self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.executescript(_SCHEMA)
+        self._migrate()
         self._conn.execute(
             "INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)",
             (str(SCHEMA_VERSION),),
@@ -725,6 +739,12 @@ class Database:
         self.audit = AuditRepo(self)
         self.outbox = OutboxRepo(self)
         self.schedules = ScheduleStateRepo(self)
+
+    def _migrate(self) -> None:
+        """Additive column migrations for databases created by older versions."""
+        columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(outbox)")}
+        if "message_type" not in columns:
+            self._conn.execute("ALTER TABLE outbox ADD COLUMN message_type TEXT")
 
     def kv(self, namespace: str) -> KVStore:
         return KVStore(self, namespace)

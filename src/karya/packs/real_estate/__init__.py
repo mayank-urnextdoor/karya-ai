@@ -172,6 +172,7 @@ async def send_visit_reminders(wf: WorkflowContext) -> None:
         outcome = await wf.call_tool(
             "send_message",
             {
+                "message_type": "appointment_reminder",
                 "phone": event.attendee_phone,
                 "name": event.attendee_name,
                 "text": text,
@@ -249,7 +250,13 @@ async def nurture_cold_leads(wf: WorkflowContext) -> None:
         text = " ".join(text.split())
         outcome = await wf.call_tool(
             "send_message",
-            {"phone": phone, "name": lead.get("name") or None, "text": text, "channel": channel},
+            {
+                "message_type": "marketing",
+                "phone": phone,
+                "name": lead.get("name") or None,
+                "text": text,
+                "channel": channel,
+            },
         )
         await wf.call_tool(
             "record_lead_nudge",

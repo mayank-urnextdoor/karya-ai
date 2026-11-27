@@ -522,6 +522,7 @@ async def confirm_takeaway_order(ctx: ToolContext, args: OrderRef) -> dict[str, 
         thread_id=ctx.thread_id,
         run_id=ctx.run_id,
         workflow=ctx.workflow,
+        message_type="order_update",
     )
     if outcome.status in ("blocked", "failed"):
         raise ToolError(f"confirmation not sent ({outcome.status}: {outcome.reason})")
@@ -617,6 +618,7 @@ async def post_guest_review_reply(ctx: ToolContext, args: ReviewReplyInput) -> d
             proactive=True,
             run_id=ctx.run_id,
             workflow=ctx.workflow,
+            message_type="review_reply",
         )
         if outcome.status in ("blocked", "failed"):
             await ctx.connectors.sheets.update_row(

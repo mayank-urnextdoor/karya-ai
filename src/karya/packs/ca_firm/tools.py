@@ -370,6 +370,7 @@ async def ca_send_deadline_reminders(ctx: ToolContext, args: DeadlineInput) -> d
             proactive=True,
             run_id=ctx.run_id,
             workflow=ctx.workflow,
+            message_type="deadline_reminder",
         )
         bucket = outcome.status if outcome.status in ("sent", "deferred") else "skipped"
         label = v["client_id"] if bucket != "skipped" else f"{v['client_id']}: {outcome.reason}"
@@ -409,6 +410,7 @@ async def ca_send_invoice_reminder(ctx: ToolContext, args: InvoiceReminderInput)
         proactive=True,
         run_id=ctx.run_id,
         workflow=ctx.workflow,
+        message_type="payment_reminder",
     )
     if outcome.status in ("blocked", "failed"):
         raise ToolError(f"reminder not sent ({outcome.status}: {outcome.reason})")
