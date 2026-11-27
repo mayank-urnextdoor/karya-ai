@@ -1,0 +1,87 @@
+title: "Real-estate demo (English): qualify, RERA listing, loan question, site visit, follow-ups"
+description: >
+  A buyer describes what they want; the agent saves the lead and shares the one matching
+  listing with its MahaRERA number and website. A title and home-loan question is
+  escalated to the broker, who rewrites the reply. The buyer books a Saturday site visit
+  and agrees to updates. The 11:00 nurture job proposes a follow-up to an older lead in
+  Hinglish (her language); the broker approves it at night, so quiet hours hold it until
+  09:00. The day-before visit reminder goes out automatically.
+start: "2026-12-07T10:00:00+05:30"
+channel: whatsapp
+customer: {name: Arjun Mehta, phone: "+919000000301"}
+steps:
+  - say: "Hi, I'm looking to buy a 3BHK in Wakad or Baner, budget up to 1.2 crore, in the next 3 months"
+    model:
+      - tool_calls:
+          - name: save_property_lead
+            input:
+              name: Arjun Mehta
+              deal: sale
+              budget_max_inr: 12000000
+              localities: [Wakad, Baner]
+              bhk: 3
+              timeline: next 3 months
+          - name: match_property_listings
+            input: {deal: sale, budget_max_inr: 12000000, localities: [Wakad, Baner], bhk: 3}
+      - text: >-
+          Thanks Arjun! One listing fits your budget right now: Sample Greens B-1102,
+          Wakad: 3 BHK, 1350 sq ft, unfurnished, Rs 1.15 crore, available from 2027-03-01.
+          MahaRERA reg. no. P00000000101 (sample) (https://maharera.maharashtra.gov.in).
+          Agent MahaRERA reg. no. A00000000000 (sample). Would you like to visit it?
+
+  - say: "Is the title of that flat clear? And will I get a home loan for it on my salary?"
+    model:
+      - tool_calls:
+          - name: escalate_to_owner
+            input:
+              category: other
+              summary: "Arjun Mehta (buyer, L-102 Wakad, budget 1.2 cr) asks about title status and home-loan eligibility."
+              draft_reply: "Hi Arjun, Vikram from Sample Nest Realty here. I will get back to you on this shortly."
+      - text: >-
+          I'm not able to advise on legal title or loan eligibility, so I've passed your
+          question to our broker Vikram. He will reply to you here.
+
+  - at: "2026-12-07T10:15:00+05:30"
+    approve: latest
+    edit:
+      draft_reply: >-
+        Hi Arjun, Vikram here. The seller has shared the title documents for B-1102. Please
+        have your own lawyer review them, and I can introduce you to loan officers at two
+        banks for eligibility. Shall I share the documents on email?
+    note: "Broker wrote the reply himself"
+
+  - say: "Can I visit the Wakad flat on Saturday morning?"
+    model:
+      - tool_calls:
+          - name: find_site_visit_slots
+            input: {day: "2026-12-12", part_of_day: morning}
+      - text: >-
+          Saturday 12 Dec morning I can offer 10:00 or 11:00 AM for Sample Greens B-1102.
+          Which suits you, and whose name should I book it under?
+
+  - say: "11 am works. Name Arjun Mehta"
+    model:
+      - tool_calls:
+          - name: book_site_visit
+            input: {listing_id: L-102, start: "2026-12-12T11:00", visitor_name: Arjun Mehta}
+      - text: >-
+          Booked! Site visit to Sample Greens B-1102, Wakad on Saturday 12 Dec at 11:00 AM
+          for Arjun Mehta. Our agent will meet you there.
+
+  - say: "Please also send me updates on new 3BHK listings"
+    model:
+      - tool_calls:
+          - name: save_property_lead
+            input: {follow_up_consent: true}
+      - text: >-
+          Done, I'll share new matching listings here now and then. Reply STOP any time to
+          stop these updates.
+
+  - at: "2026-12-07T11:00:00+05:30"
+
+  - at: "2026-12-07T21:40:00+05:30"
+    approve: latest
+
+  - at: "2026-12-08T09:00:00+05:30"
+
+  - at: "2026-12-11T19:00:00+05:30"

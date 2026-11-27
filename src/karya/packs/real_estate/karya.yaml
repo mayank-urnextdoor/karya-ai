@@ -1,0 +1,62 @@
+# karya.yaml - sample profile for the `real_estate` pack.
+# Everything here is example data for a fictional brokerage. Registration numbers are
+# placeholders, not real RERA registrations. Replace all of it with your own details.
+pack: real_estate
+
+business:
+  name: Sample Nest Realty
+  type: real_estate
+  description: >-
+    Rental and resale brokerage for flats in west Pune. (Fictional sample business.)
+  timezone: Asia/Kolkata
+  languages: [en, hi, hinglish]
+  address: "Office 0, Example Business Park, Baner Road, Pune, Maharashtra (sample)"
+  phone: "+91 90000 00300"
+  hours:
+    mon: ["10:00-19:00"]
+    tue: ["10:00-19:00"]
+    wed: ["10:00-19:00"]
+    thu: ["10:00-19:00"]
+    fri: ["10:00-19:00"]
+    sat: ["10:00-19:00"]
+    sun: ["10:00-14:00"]
+  services:
+    deals: [rent, resale]
+    areas_served: [Baner, Balewadi, Aundh, Wakad, Hinjewadi, Kothrud]
+    visit_minutes: 60
+    rera_authority: MahaRERA
+    rera_website: "https://maharera.maharashtra.gov.in"
+    agent_rera_number: "A00000000000 (sample)"
+    brokerage: >-
+      Rentals: one month's rent, shared as agreed in writing. Resale: as agreed in
+      writing before the first visit. The broker confirms the exact amount.
+    documents_for_rent: [ID proof, address proof, employment or business proof]
+  policies:
+    max_upcoming_visits: 3
+    nurture_after_days: 7
+    nurture_max: 2
+    owner_contact: "Property owners' numbers are shared only by the broker, with the owner's consent."
+    advice: "We do not give legal, title, loan or investment advice; the broker will guide you to a professional."
+    prices: "Prices and rents are as listed by the owner; any negotiation is handled by the broker."
+  owner:
+    name: Sample Broker Vikram
+    phone: "+919000000300"
+  owner_channel: whatsapp
+
+compliance:
+  quiet_hours: {start: "21:00", end: "09:00"}
+  max_outbound_per_contact_per_hour: 10
+
+llm:
+  provider: anthropic
+  model: claude-sonnet-5-5
+  effort: medium
+  max_steps: 8
+
+storage:
+  path: karya.db
+
+# Per-workflow approval overrides. Visit reminders are pre-approved by the pack. To let
+# follow-ups go out without approving each one (not recommended for marketing):
+# workflows:
+#   real_estate.nurture: {auto_approve: [send_message]}

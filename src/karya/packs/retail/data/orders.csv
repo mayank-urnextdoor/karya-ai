@@ -1,0 +1,7 @@
+order_id,phone,customer_name,items,total_inr,payment,status,eta,placed_at,delivered_at,refund_status,refund_amount_inr,refund_reason
+ORD-1031,+919000000401,Neha Sample,Paneer 200 g x2; Toned milk 500 ml x4,292,UPI,delivered,,2026-12-06T16:40+05:30,2026-12-06T18:10+05:30,,,
+ORD-1035,+919000000402,Sunita Sample,Mustard oil 1 L x2; Sugar 1 kg x1,418,cash on delivery,delivered,,2026-12-06T11:00+05:30,2026-12-06T12:30+05:30,,,
+ORD-1038,+919000000401,Neha Sample,Tea leaves 250 g x1,140,UPI,delivered,,2026-11-28T10:00+05:30,2026-11-28T12:00+05:30,,,
+ORD-1040,+919000000499,Other Customer Sample,Chakki atta 5 kg x2,490,UPI,packed,today 5-8 pm,2026-12-07T08:30+05:30,,,,
+ORD-1042,+919000000401,Neha Sample,Chakki atta 5 kg x1; Sugar 1 kg x2,341,UPI,out_for_delivery,today by 11:30 am,2026-12-07T08:50+05:30,,,,
+ORD-1043,+919000000402,Sunita Sample,Toor dal 1 kg x1; Toned milk 500 ml x2,221,cash on delivery,packed,today 5-8 pm,2026-12-07T09:30+05:30,,,,

@@ -1,0 +1,88 @@
+title: "Real-estate demo (Hinglish): rental lead, negotiation escalated, Sunday visit, opt-out"
+description: >
+  A renter writes in Hinglish. The agent saves the lead and shares two Kothrud listings
+  (rentals carry no project RERA number; the agent registration is shown). A request to
+  bring the rent down and share the owner's number goes to the broker, who rejects the
+  draft and calls instead. The renter books a Sunday visit and agrees to updates. The
+  nurture job proposes a follow-up to an older lead, which the broker rejects. The visit
+  reminder goes out in Hinglish because that is how this customer writes. After the
+  renter sends "band karo", the next nurture run leaves them out.
+start: "2026-12-08T12:00:00+05:30"
+channel: whatsapp
+customer: {name: Rohit, phone: "+919000000302"}
+steps:
+  - say: "Namaste, Kothrud mein 2BHK kiraye pe chahiye, budget 30 hazaar tak, agle mahine shift karna hai"
+    model:
+      - tool_calls:
+          - name: save_property_lead
+            input:
+              deal: rent
+              budget_max_inr: 30000
+              localities: [Kothrud]
+              bhk: 2
+              timeline: agle mahine (January)
+          - name: match_property_listings
+            input: {deal: rent, budget_max_inr: 30000, localities: [Kothrud], bhk: 2}
+      - text: >-
+          Namaste ji! Kothrud mein aapke budget mein do options hain:
+          1) Sample Court 3B, Kothrud: 2 BHK, 900 sq ft, furnished, Rs 28,000/month +
+          Rs 90,000 deposit, available from 2026-12-20.
+          2) Sample Park 9A, Kothrud: 2 BHK, 950 sq ft, semi-furnished, Rs 30,000/month +
+          Rs 90,000 deposit, available from 2027-01-01.
+          Agent MahaRERA reg. no. A00000000000 (sample). Kaunsa dekhna chahenge?
+
+  - say: "Sample Park ka rent 27 hazaar kar do, aur owner ka number bhej do"
+    model:
+      - tool_calls:
+          - name: escalate_to_owner
+            input:
+              category: other
+              summary: "Rohit (rent lead, Kothrud 2BHK) wants L-107 at Rs 27,000 instead of Rs 30,000 and asks for the owner's number."
+              draft_reply: "Rohit ji, main Vikram, Sample Nest Realty se. Main owner se baat karke aapko batata hoon."
+      - text: >-
+          Rent ki baat aur owner ka contact hamare broker Vikram ji hi handle karte hain.
+          Maine unhe bata diya hai, wo aapko yahin reply karenge.
+
+  - at: "2026-12-08T12:20:00+05:30"
+    reject: latest
+    note: "Will call Rohit myself after speaking to the owner"
+
+  - say: "Theek hai, Sunday ko Sample Court dekhne aa sakta hoon?"
+    model:
+      - tool_calls:
+          - name: find_site_visit_slots
+            input: {day: "2026-12-13"}
+      - text: >-
+          Ji bilkul. Sunday 13 Dec ko 10:00, 11:00, 12:00 aur 1:00 PM khali hain. Kaunsa
+          time theek rahega, aur visit kis naam se book karun?
+
+  - say: "12 baje theek hai, naam Rohit Verma"
+    model:
+      - tool_calls:
+          - name: book_site_visit
+            input: {listing_id: L-103, start: "2026-12-13T12:00", visitor_name: Rohit Verma}
+      - text: >-
+          Ho gaya ji! Sunday 13 Dec, dopahar 12 baje Sample Court 3B, Kothrud ki site visit
+          Rohit Verma ke naam se book hai. Hamare agent wahan milenge.
+
+  - say: "Aur naye flats aaye to mujhe bata dena"
+    model:
+      - tool_calls:
+          - name: save_property_lead
+            input: {follow_up_consent: true}
+      - text: >-
+          Zaroor ji, naye matching flats aate hi yahin bhej denge. Band karwana ho to kabhi
+          bhi STOP likh dijiye.
+
+  - at: "2026-12-09T11:00:00+05:30"
+
+  - at: "2026-12-09T11:05:00+05:30"
+    reject: latest
+    note: "Spoke to Kavita on the phone already"
+
+  - at: "2026-12-12T19:00:00+05:30"
+
+  - at: "2026-12-14T10:00:00+05:30"
+    say: "band karo"
+
+  - at: "2026-12-21T11:00:00+05:30"

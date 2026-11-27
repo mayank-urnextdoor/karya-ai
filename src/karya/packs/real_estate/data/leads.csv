@@ -1,0 +1,4 @@
+lead_id,phone,name,deal,budget_max_inr,localities,bhk,timeline,status,language,follow_up_consent,consent_at,channel,created_at,last_contact_at,nudges_sent,last_nudged_at
+LD-0001,+919000000311,Kavita Sample,sale,9000000,Wakad|Hinjewadi,2,within 3 months,qualified,hinglish,yes,2026-11-20T12:10+05:30,whatsapp,2026-11-20T12:00+05:30,2026-11-24T18:30+05:30,0,
+LD-0002,+919000000312,Sameer Sample,rent,25000,Aundh,1,January,new,en,no,2026-11-21T10:00+05:30,whatsapp,2026-11-21T10:00+05:30,2026-11-21T10:05+05:30,0,
+LD-0003,+919000000313,Farah Sample,rent,40000,Baner,2,December,closed,en,yes,2026-11-02T16:00+05:30,whatsapp,2026-11-02T16:00+05:30,2026-11-10T11:00+05:30,1,2026-11-09T11:00+05:30

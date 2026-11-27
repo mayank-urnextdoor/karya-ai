@@ -1,0 +1,9 @@
+listing_id,title,deal,locality,city,bhk,price_inr,deposit_inr,area_sqft,furnishing,available_from,status,project,rera_number,listed_on
+L-101,Sample Heights A-504,rent,Baner,Pune,2,34000,100000,980,semi-furnished,2027-01-01,available,,,2026-11-28
+L-102,Sample Greens B-1102,sale,Wakad,Pune,3,11500000,,1350,unfurnished,2027-03-01,available,Sample Greens Phase 1,P00000000101 (sample),2026-11-20
+L-103,Sample Court 3B,rent,Kothrud,Pune,2,28000,90000,900,furnished,2026-12-20,available,,,2026-11-25
+L-104,Sample Greens C-704,sale,Wakad,Pune,2,8200000,,1010,unfurnished,2027-02-01,available,Sample Greens Phase 2,P00000000102 (sample),2026-12-01
+L-105,Sample Residency 12,rent,Aundh,Pune,1,19000,60000,620,semi-furnished,2026-12-15,available,,,2026-11-18
+L-106,Sample Vista D-301,sale,Hinjewadi,Pune,2,7400000,,940,semi-furnished,2027-01-15,on_hold,Sample Vista,P00000000103 (sample),2026-11-10
+L-107,Sample Park 9A,rent,Kothrud,Pune,2,30000,90000,950,semi-furnished,2027-01-01,available,,,2026-11-30
+L-108,Sample Towers 1801,sale,Baner,Pune,3,16500000,,1600,semi-furnished,2027-04-01,available,Sample Towers,P00000000104 (sample),2026-11-22

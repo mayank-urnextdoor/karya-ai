@@ -1,0 +1,65 @@
+title: "Retail demo (English): order status, stock, refund approval, low stock, back in stock"
+description: >
+  A customer checks an order, asks about two items and signs up to hear when the
+  out-of-stock one is back. She reports spoiled paneer; the refund waits for the owner,
+  who approves it, and the agent tells her. At 09:00 the owner gets one low-stock alert.
+  The rice is restocked late at night: the owner approves the back-in-stock message
+  during quiet hours, so it is held until 09:00, and the second low-stock run does not
+  repeat yesterday's alert.
+start: "2026-12-07T10:00:00+05:30"
+channel: whatsapp
+customer: {name: Neha, phone: "+919000000401"}
+steps:
+  - say: "Hi, where is my order ORD-1042?"
+    model:
+      - tool_calls:
+          - name: retail_order_status
+            input: {order_id: ORD-1042}
+      - text: >-
+          Hi Neha! Your order ORD-1042 (chakki atta 5 kg and 2 x sugar 1 kg, Rs 341) is
+          out for delivery and should reach you today by 11:30 am.
+
+  - say: "Do you have basmati rice 5kg and toor dal?"
+    model:
+      - tool_calls:
+          - name: check_shop_items
+            input: {items: [basmati rice 5kg, toor dal]}
+      - text: >-
+          Toor dal is Rs 165 for 1 kg and in stock. Basmati rice 5 kg (Rs 520) is out of
+          stock right now. Shall I message you once when it's back?
+
+  - say: "Yes please"
+    model:
+      - tool_calls:
+          - name: notify_when_back_in_stock
+            input: {sku: S003}
+      - text: "Done! We'll message you once when basmati rice 5 kg is back in stock."
+
+  - say: "The paneer in order ORD-1031 was spoiled, I want a refund"
+    model:
+      - tool_calls:
+          - name: retail_return_eligibility
+            input: {order_id: ORD-1031}
+      - tool_calls:
+          - name: request_retail_refund
+            input: {order_id: ORD-1031, amount_inr: 180, reason: "Paneer 200 g x2 spoiled on delivery"}
+      - text: >-
+          Sorry about that, Neha. I've sent a refund request of Rs 180 for the 2 paneer
+          packs in ORD-1031 to the owner. He will confirm shortly.
+
+  - at: "2026-12-07T10:20:00+05:30"
+    approve: latest
+    model:
+      - text: >-
+          Neha, the owner has approved a refund of Rs 180 for ORD-1031. It will be sent
+          back by UPI within 2 working days.
+
+  - at: "2026-12-08T09:00:00+05:30"
+
+  - at: "2026-12-08T21:30:00+05:30"
+    emit: {type: stock.restocked, raw: {sku: S003, qty: 25}}
+
+  - at: "2026-12-08T21:40:00+05:30"
+    approve: latest
+
+  - at: "2026-12-09T09:00:00+05:30"

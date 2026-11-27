@@ -1,0 +1,76 @@
+title: "Retail demo (Hinglish): order status, someone else's order, ghee waitlist, refund rejected, opt-out"
+description: >
+  A customer asks in Hinglish about her order, then about an order that is not hers (it
+  is treated exactly like a missing order). Ghee is out of stock, so she asks to be told
+  when it is back. Her refund request for a leaking oil bottle is rejected by the owner,
+  who offers a free replacement instead, and the agent passes that on in Hinglish. She
+  then sends "band karo"; when ghee is restocked, only the other waiting customer gets a
+  message, in Hinglish, after the owner approves it.
+start: "2026-12-07T10:30:00+05:30"
+channel: whatsapp
+customer: {name: Sunita, phone: "+919000000402"}
+steps:
+  - say: "Mera order ORD-1043 kab tak aayega?"
+    model:
+      - tool_calls:
+          - name: retail_order_status
+            input: {order_id: ORD-1043}
+      - text: >-
+          Namaste Sunita ji! Aapka order ORD-1043 (toor dal 1 kg aur 2 doodh, Rs 221)
+          pack ho gaya hai, aaj shaam 5 se 8 baje ke beech pahunch jayega.
+
+  - say: "Aur ORD-1040 ka status bhi batao"
+    model:
+      - tool_calls:
+          - name: retail_order_status
+            input: {order_id: ORD-1040}
+      - text: >-
+          Maaf kijiye ji, ORD-1040 aapke number par nahi mila. Order id ek baar check kar
+          lijiye.
+
+  - say: "Desi ghee 1 litre hai kya?"
+    model:
+      - tool_calls:
+          - name: check_shop_items
+            input: {items: [desi ghee 1 litre]}
+      - text: >-
+          Desi ghee 1 L (Rs 620) abhi stock mein nahi hai ji. Aane par aapko ek baar
+          message kar dein?
+
+  - say: "Haan bata dena"
+    model:
+      - tool_calls:
+          - name: notify_when_back_in_stock
+            input: {sku: S010}
+      - text: "Theek hai ji, ghee aate hi aapko ek baar message kar denge."
+
+  - say: "ORD-1035 mein sarson tel ki ek bottle leak thi, paise wapas chahiye"
+    model:
+      - tool_calls:
+          - name: retail_return_eligibility
+            input: {order_id: ORD-1035}
+      - tool_calls:
+          - name: request_retail_refund
+            input: {order_id: ORD-1035, amount_inr: 185, reason: "1 of 2 mustard oil bottles leaking on delivery"}
+      - text: >-
+          Afsos hai ji. Maine ORD-1035 ki ek bottle ke Rs 185 refund ki request owner ko
+          bhej di hai. Wo jaldi confirm karenge.
+
+  - at: "2026-12-07T10:50:00+05:30"
+    reject: latest
+    note: "Will send a new bottle free with her next order instead"
+    model:
+      - text: >-
+          Sunita ji, owner ne refund ki jagah aapke agle order ke saath sarson tel ki ek
+          nayi bottle free bhejne ka faisla kiya hai. Koi aur pareshani ho to bataiye.
+
+  - at: "2026-12-08T09:00:00+05:30"
+
+  - at: "2026-12-08T10:00:00+05:30"
+    say: "band karo"
+
+  - at: "2026-12-08T11:00:00+05:30"
+    emit: {type: stock.restocked, raw: {sku: S010, qty: 10}}
+
+  - at: "2026-12-08T11:10:00+05:30"
+    approve: latest
