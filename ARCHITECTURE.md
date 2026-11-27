@@ -199,7 +199,8 @@ echoed back verbatim to preserve thinking blocks; `output_config.effort` is conf
 top-level `cache_control` caches the stable prefix (tools + system prompt). The system
 prompt (`karya.prompts.build_system_prompt`) is persona + business profile + safety rules +
 workflow instructions and contains no per-request data. Customer text is placed in user
-turns via `wrap_untrusted` behind a trusted `turn_header` with the local time; tool output is
+turns via `wrap_untrusted` behind a trusted `turn_header` with the local time and the
+contact's display name, cleaned by `safe_display_name` (section 14); tool output is
 wrapped in `<tool_output>`. Stop handling: `refusal` -> safe reply + owner notified;
 `max_tokens` -> partial text; step limit -> safe reply + owner notified; `pause_turn` ->
 continue. Usage and estimated cost (`karya.llm.pricing`, list prices as of Nov 2026) are
@@ -499,6 +500,10 @@ packs and connectors get them without extra code.
   (others get `email:<root>#<sender>`), and the engine's conversation history for a run
   only contains messages from or to the run's own contact
   (`MessageRepo.history(..., contact_id=...)`).
+- **Display names are untrusted.** WhatsApp profile names and email `From` names are
+  chosen by the sender. `karya.prompts.safe_display_name` removes control characters and
+  line breaks, the `[karya]` marker and `<>[]{}`, collapses whitespace and caps the name at
+  40 characters before `turn_header` puts it, quoted, on the trusted line.
 - **Inbox robustness.** The email connector parses each header defensively and flags mail
   it still cannot process with `$KaryaFailed` (audited as `email.unprocessable`), so bad
   mail can never block the mail behind it.
