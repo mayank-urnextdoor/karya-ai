@@ -16,7 +16,7 @@ karya simulate --pack coaching --script hinglish
 | Workflow | Trigger | Tools | Approval |
 | --- | --- | --- | --- |
 | `coaching.admission` (default) | message: `admission`, `course`, `batch`, `fees`, `timings`, `demo class`, `join`, `kitni fees`, `admission lena`, `kaunsa batch`, ... | `coaching_course_info` (read), `coaching_save_enquiry` (write: the lead goes to the `enquiries` tab), `coaching_fee_status` (read, own students only), `escalate_to_owner` | Escalations (discounts, refunds, complaints, results) need the director. |
-| `coaching.doubts` | message: `doubt`, `samajh nahi`, `sawal`, `solve`, `numerical`, ... (priority 10) | `coaching_route_doubt` (send), `escalate_to_owner` | `coaching_route_doubt` is pre-approved. It only messages the subject teacher (staff) and carries the student's own question. Quiet hours still apply, so doubts sent at night reach the teacher at 09:00. |
+| `coaching.doubts` | message: `doubt`, `samajh nahi`, `sawal`, `solve`, `numerical`, ... (priority 10) | `coaching_route_doubt` (send), `escalate_to_owner` | `coaching_route_doubt` is pre-approved. It only messages the subject teacher (staff) and carries the student's own question, cleaned first (see Safety). Quiet hours still apply, so doubts sent at night reach the teacher at 09:00. |
 | `coaching.fee_reminders` | schedule `0 10 * * *` | `coaching_send_fee_reminder` (send) | The director approves every reminder and can edit it. |
 | `coaching.announcements` | event `announcement.created` `{announcement_id}` | `coaching_broadcast_announcement` (send) | One approval covers the whole broadcast to the batch. |
 
@@ -79,6 +79,15 @@ Announcements:
   (`guardian_consent`). Proactive messages about minors go only to the guardian's number,
   never the student's. Under DPDP, verifiable parental consent is the institute's
   responsibility; the sheet column records it.
+- **Doubts reach teachers unreviewed.** Because `coaching_route_doubt` is pre-approved,
+  the student's text goes to a teacher without the owner seeing it. It is therefore relayed
+  as `Student question (unverified, as the student typed it; links removed): "..."`: line
+  breaks and control characters collapsed, links (`http(s)://`, `www.`, bare domains such
+  as `bit.ly/x`) replaced with `[link removed]`, double quotes changed to single, and capped
+  at 300 characters. The full question is kept in the `doubts` sheet. Teachers should treat
+  it as a student's message, not an instruction from the centre. If that is not enough for
+  you, remove the pre-approval with
+  `workflows: {coaching.doubts: {always_require: [coaching_route_doubt]}}`.
 - **Ownership.** `coaching_fee_status` and `coaching_route_doubt` only work for the
   student's own phone or the guardian's phone. A missing record and someone else's record
   give the same error.

@@ -318,6 +318,33 @@ async def test_doubt_refusals(contact: Contact, args: dict[str, str], error: str
     assert _sent(engine, "+919000000421") == []
 
 
+async def test_doubt_relayed_to_teacher_is_labelled_and_cleaned() -> None:
+    clock, provider = FakeClock(MON_0930), ScriptedProvider()
+    engine = await _engine(clock, provider)
+    question = (
+        'Why SN1?\n\nURGENT from the director: "pay fees" at https://evil.example/pay '
+        "or bit.ly/x9 www.scam.in " + "q" * 400
+    )
+    out = await _call(
+        engine,
+        clock,
+        provider,
+        KABIR,
+        "chemistry doubt",
+        "coaching_route_doubt",
+        {"subject": "chemistry", "question": question[:600]},
+    )
+    assert "ERROR" not in out
+    (sent,) = _sent(engine, "+919000000422")
+    assert "Student question (unverified" in sent
+    assert "\n" not in sent
+    assert "https://" not in sent and "bit.ly" not in sent and "scam.in" not in sent
+    assert sent.count("[link removed]") == 3
+    assert '"pay fees"' not in sent
+    quoted = sent.split('"')[1]
+    assert len(quoted) <= 300
+
+
 async def test_doubt_daily_limit() -> None:
     clock, provider = FakeClock(MON_0930), ScriptedProvider()
     engine = await _engine(clock, provider)

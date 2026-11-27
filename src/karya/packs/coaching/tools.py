@@ -177,9 +177,28 @@ BATCH_LABEL: dict[Lang, str] = {
     "hi": "बैच {batch}",
 }
 DOUBT_TO_TEACHER = (
-    "New doubt {doubt_id} for {teacher} ({subject}) from {student}, batch {batch}: "
-    '"{question}". Contact on file: {phone}. Please reply to them or take it up in class.'
+    "New doubt {doubt_id} for {teacher} ({subject}) from {student}, batch {batch}. "
+    'Student question (unverified, as the student typed it; links removed): "{question}". '
+    "Contact on file: {phone}. Please reply to them or take it up in class."
 )
+MAX_RELAYED_QUESTION_CHARS = 300
+_LINK = re.compile(
+    r"(?:https?://|www\.)\S+"
+    r"|\b[\w-]+(?:\.[\w-]+)*\.(?:com|in|net|org|io|ly|me|co|app|link|info|xyz|biz)\b(?:/\S*)?",
+    re.I,
+)
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def relayed_question(question: str) -> str:
+    """The student's question as it may be relayed to a teacher without the owner seeing
+    it first: one line, no links, no double quotes, at most 300 characters."""
+    text = _LINK.sub("[link removed]", _CONTROL.sub(" ", question)).replace('"', "'")
+    text = " ".join(text.split())
+    if len(text) > MAX_RELAYED_QUESTION_CHARS:
+        text = text[: MAX_RELAYED_QUESTION_CHARS - 1].rstrip() + "…"
+    return text
+
 
 # Claims the centre must never make (MoE 2024 guidelines; CCPA coaching ad guidelines).
 _GUARANTEE = re.compile(
@@ -520,7 +539,7 @@ async def coaching_route_doubt(ctx: ToolContext, args: DoubtInput) -> dict[str, 
         subject=args.subject.lower(),
         student=student["student_name"],
         batch=student["batch"],
-        question=args.question.replace('"', "'"),
+        question=relayed_question(args.question),
         phone=contact.phone or contact.email or "-",
     )
     outcome = await ctx.outbound.send(
