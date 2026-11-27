@@ -59,8 +59,8 @@ dev = [
 karya = "karya.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/mayank-urnextdoor/karya"
-Issues = "https://github.com/mayank-urnextdoor/karya/issues"
+Homepage = "https://github.com/mayank-urnextdoor/karya-ai"
+Issues = "https://github.com/mayank-urnextdoor/karya-ai/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/karya"]

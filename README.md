@@ -1,37 +1,177 @@
 # karya
 
-**Agentic business automation for small businesses, with the owner in the loop.**
+An LLM agent for small-business customer messages that asks the owner before it does anything risky.
 
-karya (कार्य, "work") lets a small business put an LLM agent on WhatsApp, email and its
-calendar/sheets without handing it the keys. The agent books, answers and reminds; anything
-that sends a message on the owner's behalf or touches money waits for the owner's approval
-unless the owner has explicitly pre-approved it. It is built first for Indian small
-businesses: Asia/Kolkata by default, English/Hindi/Hinglish conversations, opt-out words
-like "band karo", and quiet hours.
+[![CI](https://github.com/mayank-urnextdoor/karya-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/mayank-urnextdoor/karya-ai/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
 
-Status: **alpha (0.1)**. The core engine, safety model and a complete reference pack
-(`clinic`) work end to end offline. Real WhatsApp Cloud API, IMAP/SMTP and Google
-connectors are not in this release; they plug in behind the interfaces in
-[`karya.connectors`](src/karya/connectors) (see [ARCHITECTURE.md](ARCHITECTURE.md)).
+karya (कार्य, "work") answers customers on WhatsApp and email, books and reschedules
+appointments, sends reminders and follows up after a visit. Anything that messages a
+customer on the owner's behalf or touches money is held as an approval until the owner
+says yes, and money is never auto-approved. It is written for Indian small businesses:
+Asia/Kolkata by default, customers who write in Hinglish, opt-out words like "band karo",
+and quiet hours at night.
 
-## Why
+Status: alpha (0.1.0). The engine, the safety model, eight business packs and the owner
+dashboard run end to end offline, with 510 tests. The real WhatsApp, email and Google
+connectors are written but have only been tested against mocks; see
+[Status and limitations](#status-and-limitations).
 
-Most "AI agent for your business" demos let the model act directly. For a clinic or a
-kirana store that is the wrong default: one hallucinated message to a patient or one
-mistaken refund costs more than the automation saves. karya keeps the useful part (an agent
-that can use tools across multiple steps) and puts hard, code-level limits around it:
+## A conversation
 
-- Each workflow exposes an **allowlist** of tools.
-- Every tool declares a **risk** (`read`, `write`, `send`, `money`). `send` and `money`
-  calls become **approvals** the owner can approve, edit or reject. `money` can never be
-  auto-approved.
-- **Compliance is enforced by the engine**, not the prompt: opt-outs, quiet hours
-  (21:00-09:00 local by default) and per-contact rate limits apply to every outbound
-  message, including ones the owner approved.
-- Customer text is **wrapped as untrusted data** and never enters the system prompt; tools
-  check ownership (a customer can only change their own appointments).
-- Every run records its steps, token usage and estimated cost; every decision is in an
-  **audit log**.
+An excerpt from `karya simulate --pack clinic --script hinglish`. The model turns come
+from a script so the demo runs without an API key; routing, tools, the calendar,
+approvals, opt-outs and the scheduler are the real engine.
+
+```text
+# Clinic demo (Hinglish): booking, reschedule, fees, opt-out
+[Tue 08 Dec 19:30] Rahul: Namaste, kal shaam ko appointment mil sakta hai?
+                   route -> clinic.booking (keyword)
+                   tool find_free_slots {"day": "2026-12-09", "part_of_day": "evening"} -> ok
+[Tue 08 Dec 19:30] karya -> Rahul (whatsapp): Namaste ji! Kal (Wednesday 9 Dec) shaam ko ye time khali hain: 5:00, 5:20, 5:40, 6:00, 6:20, 6:40, 7:00 aur 7:20 PM. Kaunsa time theek rahega, aur patient ka poora naam kya hai?
+[Tue 08 Dec 19:30] Rahul: 5:20 wala theek hai. Naam Rahul Verma
+                   route -> clinic.booking (thread)
+                   tool book_appointment {"patient_name": "Rahul Verma", "start": "2026-12-09T17:20"} -> ok
+[Tue 08 Dec 19:30] karya -> Rahul (whatsapp): Ho gaya ji! Rahul Verma ka appointment Wednesday 9 Dec, shaam 5:20 baje Dr. Anjali Sharma ke saath book hai. Badalna ho to kam se kam 2 ghante pehle bata dijiye.
+…
+[Wed 09 Dec 21:30] Rahul: band karo
+                   consent: opt_out
+[Wed 09 Dec 21:30] karya -> Rahul (whatsapp): You have been unsubscribed and will not receive further messages from us. Reply START to subscribe again. / Aapko ab humse aur messages nahi aayenge. Dobara shuru karne ke liye START bhejein.
+[Thu 10 Dec 17:50] (clock moves; scheduler ticks)
+[Thu 10 Dec 17:50] event appointment.completed {"appointment_id": "apt_0001"}
+                   tool complete_appointment {"appointment_id": "apt_0001"} -> ok
+                   tool send_message {"channel": "whatsapp", "email": null, "message_type": "feedback_request", "name": "Rahul Verma", "phone": "+919000000102", "text": "Hi R... -> approval #1 pending
+[Thu 10 Dec 17:50] karya -> owner (whatsapp): Approval #1 needed (clinic.feedback): Send to Rahul Verma: Hi Rahul, thank you for visiting Sharma Family Clinic on Thursday 2026-12-10. How was your experience? Please reply with a rating from 1 to 5 and any comments.
+…
+[Thu 10 Dec 18:05] owner approves #1
+                   approval #1 -> failed "message not sent (blocked: opted_out)"
+```
+
+The opt-out is handled before routing, so "band karo" never reaches the model. The
+feedback request after the visit is a proactive send, so it waits for the owner. When the
+owner approves it, the outbound gateway still blocks it because Rahul opted out: an
+owner's approval does not override a customer's opt-out. The English demo shows a medical
+question being held for the doctor, who edits the reply before it goes.
+
+## Owner dashboard
+
+Server-rendered (FastAPI, Jinja2, HTMX), works on a phone, no JavaScript build. The owner
+approves, edits or rejects pending actions, reads conversations and replies, sees each
+run's steps and estimated cost, and switches workflows on and off.
+
+![Pending approvals in the karya dashboard](docs/images/dashboard-approvals.png)
+
+![Workflows page showing what each workflow does on its own and what it asks about first](docs/images/dashboard-workflows.png)
+
+Details, routes and the security design (sessions, CSRF, CSP): [docs/dashboard.md](docs/dashboard.md).
+
+## Packs
+
+A pack teaches karya one kind of business: a persona, tools, workflows, a sample
+`karya.yaml` with sample data, and an English and a Hinglish demo script. Eight packs ship
+built in:
+
+| Pack | Workflows | Waits for the owner |
+| --- | --- | --- |
+| [`clinic`](src/karya/packs/clinic) | booking and rescheduling, FAQ, day-before reminders, post-visit feedback | medical questions and other escalations, every feedback request |
+| [`restaurant`](docs/packs/restaurant.md) | table reservations, menu and takeaway orders, review replies, daily low-stock alert | large-party bookings, takeaway order confirmations, discounts (money), every review reply |
+| [`salon`](docs/packs/salon.md) | booking with stylist slots, reminders, rebooking nudges, review requests | every rebooking nudge (promotional), review requests, escalations |
+| [`real_estate`](docs/packs/real_estate.md) | lead qualification, listings with RERA details, site visits, visit reminders, follow-ups | every follow-up to a quiet lead, escalations |
+| [`retail`](docs/packs/retail.md) | order status and prices, returns, low-stock alert, back-in-stock messages | every refund (money), every back-in-stock message |
+| [`coaching`](docs/packs/coaching.md) | admission enquiries, doubt routing to teachers, fee reminders, batch announcements | every fee reminder, each batch broadcast, discounts, refunds and results questions |
+| [`ca_firm`](docs/packs/ca_firm.md) | document checklists, filing status and invoices, deadline reminders, invoice follow-ups | payment reports (money), each deadline reminder, every invoice reminder, all tax questions |
+| [`logistics`](docs/packs/logistics.md) | shipment tracking, failed-delivery rescheduling, rider route digest, proof-of-delivery photos | claims, refunds and disputes |
+
+Some sends are pre-approved where the owner would sign off on them in bulk, such as the
+clinic's day-before reminder or logistics messages with fixed text. Each pack guide says
+which, and `karya.yaml` can switch any of them back to needing approval.
+
+`karya packs list` shows what is installed. The
+[business catalogue](docs/BUSINESS_CATALOG.md) covers 37 business types, with the
+workflows worth automating in each, what should need approval, and the regulatory notes
+a pack author should check.
+
+## Safety model
+
+The model proposes; code decides what actually happens. Prompt-level defences lower the
+chance the model is fooled, and code-level limits bound what happens when it is.
+
+| Control | What it does |
+| --- | --- |
+| Approvals by risk | Every tool declares a risk (`read`, `write`, `send`, `money`) and each workflow has a tool allowlist. `send` and `money` calls become pending approvals the owner can approve, edit or reject. Edits are re-validated, and each decision is single-use and audited. Owners can pre-approve named send tools; the engine refuses to start if a `money` tool is pre-approved. |
+| Opt-out | `stop`, `unsubscribe`, `band karo`, `bandh karo` and `mat bhejo` opt a contact out; `start`, `subscribe` and `shuru karo` opt back in. Handled before routing, never seen by the model. Until they send START, opted-out contacts get nothing except the opt-out confirmation, including messages the owner already approved. |
+| Quiet hours | Proactive messages between 21:00 and 09:00 local time (configurable) wait in an outbox until morning. A reply the owner approves long after the customer wrote counts as proactive. |
+| Rate limit | 10 outbound messages per contact per hour by default, applied to every message. |
+| PII redaction | Logs redact phone numbers, email addresses, and Aadhaar-format and PAN numbers. |
+| Untrusted input | Customer text and tool output are wrapped as data in user turns, never put in the system prompt. Look-alike tags in customer text are neutralised. |
+| Ownership checks | A customer can only see or change their own bookings, orders or shipments. "Missing" and "not yours" return the same error. |
+| WhatsApp 24-hour window | Outside 24 hours since the customer's last message, the connector sends an approved template, or refuses if none is configured. |
+| Email sender check | Senders are verified from your mail provider's `Authentication-Results` (DMARC or aligned DKIM). For unverified senders every action that changes anything needs the owner's approval. |
+| Inbound limits | Long messages are cut to 4,000 characters, each contact gets at most 20 model runs an hour, and runs on one conversation never overlap. |
+| Refusals and limits | A model refusal or a hit step limit produces a safe reply and tells the owner. |
+| Audit | Each run records steps, token usage and estimated cost. Approval requests and decisions go to an audit log. |
+
+None of this makes an LLM safe for medical, legal, tax or financial advice. The packs
+are written to never give any and to hand those questions to the owner.
+
+## Quickstart
+
+Requires Python 3.11 or newer.
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install "karya[dashboard] @ git+https://github.com/mayank-urnextdoor/karya-ai"
+
+karya packs list
+karya simulate --pack clinic --script hinglish     # offline, no API key
+karya simulate --pack clinic --script english
+```
+
+`simulate --script` replays a pack's demo offline. Set `ANTHROPIC_API_KEY` and drop
+`--script`, and `karya simulate --pack clinic` turns into a live terminal chat (default
+model `claude-sonnet-5-5`) that asks you for owner approvals inline.
+
+The dashboard also has an offline demo, seeded with clinic conversations:
+
+```bash
+python -m karya.dashboard.demo     # prints a one-time sign-in token
+```
+
+To run the server (webhooks, owner API, dashboard and scheduler) for a business:
+
+```bash
+karya init --pack clinic           # writes karya.yaml and data/ to edit
+export ANTHROPIC_API_KEY=...
+export KARYA_ADMIN_TOKEN="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+karya run                          # dashboard at http://127.0.0.1:8000/dashboard/
+```
+
+`KARYA_ADMIN_TOKEN` protects the dashboard and the admin HTTP routes; without it they
+return 503, and a token shorter than 24 characters is refused at startup. Repeated wrong
+tokens are throttled. Approvals can also be handled from the CLI (`karya approvals list`) or over
+HTTP.
+
+On Windows PowerShell, activate the venv and set variables like this:
+
+```powershell
+python -m venv .venv; .venv\Scripts\Activate.ps1
+$env:ANTHROPIC_API_KEY = "..."
+$env:KARYA_ADMIN_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(32))"
+karya run
+```
+
+## Connecting real channels
+
+Out of the box, `karya run` uses in-memory fakes for every channel and store. Real
+connectors are chosen per channel in `karya.yaml`; credentials come from environment
+variables only and are refused if they appear in `karya.yaml`.
+
+| Channel | Connector | Setup guide |
+| --- | --- | --- |
+| WhatsApp | Meta WhatsApp Cloud API: signed webhooks, 24-hour window, templates | [docs/connectors/whatsapp.md](docs/connectors/whatsapp.md) |
+| Email | IMAP polling and SMTP replies with threading, standard library only | [docs/connectors/email.md](docs/connectors/email.md) |
+| Google Sheets and Calendar | service-account stores (`pip install "karya[google]"`) | [docs/connectors/google.md](docs/connectors/google.md) |
 
 ## Architecture
 
@@ -51,126 +191,60 @@ flowchart LR
     WF -- deterministic --> H[Handler]
     AG <--> LLM[LLMProvider<br/>Anthropic / Scripted]
     AG & H --> GATE[Tool gate<br/>allowlist + risk policy]
-    GATE -- read / write / pre-approved --> TOOLS[Tools<br/>calendar, sheets, ...]
+    GATE -- read / write / pre-approved --> TOOLS[Tools]
+    TOOLS --> STORES[(Sheets, Calendar<br/>in-memory or Google)]
     GATE -- send / money --> APPR[(Approvals)]
-    OWNER((Owner)) -- approve / edit / reject --> APPR
+    OWNER((Owner<br/>dashboard, CLI, API)) -- approve / edit / reject --> APPR
     APPR --> TOOLS
     TOOLS & ENG --> OUT[Outbound gateway<br/>opt-out, quiet hours, rate limit]
     OUT --> WA & EM & SIM
     ENG & GATE & OUT --> DB[(SQLite<br/>runs, messages, audit, kv)]
 ```
 
-A **pack** bundles a persona, tools, workflows, a sample `karya.yaml` and scripted demos
-for one kind of business. Packs are discovered from the built-in `karya.packs` package and
-from the `karya.packs` entry-point group. See [ARCHITECTURE.md](ARCHITECTURE.md) for every
-contract and [PACK_AUTHORING.md](PACK_AUTHORING.md) to write a pack.
+Message routing tries keyword hits first, then the thread's last workflow, then an
+optional intent classifier, then the pack's default workflow. Workflows are either LLM
+tool-use loops or deterministic handlers (reminders, receipts); both call tools through
+the same gate, so approvals and the audit log apply to both. Every contract is in
+[ARCHITECTURE.md](ARCHITECTURE.md).
 
-## Quickstart
+## Write your own pack
 
-Requires Python 3.11+.
+A pack is a Python package that exports a `Pack` object. Packs outside this repo register
+through the `karya.packs` entry-point group. [PACK_AUTHORING.md](PACK_AUTHORING.md) has the
+layout, a checklist (risk levels, ownership checks, idempotent scheduled jobs, English and
+Hinglish demos) and the demo script format. The `clinic` pack is the reference.
 
-```bash
-git clone https://github.com/mayank-urnextdoor/karya && cd karya
-python -m venv .venv && . .venv/bin/activate      # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
+## Status and limitations
 
-karya packs list
-karya simulate --pack clinic                       # offline replay, no API key needed
-karya simulate --pack clinic --script hinglish
-```
+This is alpha software, and the public API may change before 1.0.
 
-Without `ANTHROPIC_API_KEY`, `simulate` replays the pack's scripted demo: the model turns
-come from a fixture, but routing, tools, the calendar, approvals, compliance and the
-scheduler are the real engine. With a key set, `karya simulate --pack clinic` becomes a live
-chat in your terminal (default model `claude-sonnet-5-5`) and prompts you inline for owner
-approvals.
+Everything has been tested offline only. The Anthropic request path is unit-tested
+against SDK types without calling the live API; CI has no key by design. The WhatsApp
+connector is tested against Meta's published payload examples and a mock transport, email
+against a scripted IMAP server and a local SMTP server, and the Google stores against an
+offline HTTP emulation. None of them has talked to a live Meta app, mail provider or
+Google project yet. Email supports app passwords only, so Microsoft 365 mailboxes (which
+need OAuth2) do not work.
 
-To run the webhook/owner API server with the scheduler:
+It runs as one process. Storage is SQLite, and dashboard sessions and the default fake
+stores live in memory, so a restart signs the owner out and clears fake data. Costs shown
+are estimates from list prices.
 
-```bash
-karya init --pack clinic          # writes karya.yaml + data/ to edit
-export ANTHROPIC_API_KEY=...      # see .env.example
-export KARYA_ADMIN_TOKEN=...      # protects /approvals, /events, /runs
-karya run                         # http://127.0.0.1:8000/health
-karya approvals list
-karya approvals approve 3 --input '{"draft_reply": "..."}'
-```
-
-### Offline demo transcript
-
-This is the unedited output of `karya simulate --pack clinic --script english` (the model
-turns are scripted; everything else is the engine running):
-
-```text
-# Clinic demo (English): FAQ, booking, a medical question, reminder, feedback
-[Mon 07 Dec 10:00] Priya Sharma: Hi! What are your clinic timings and consultation fee?
-                   route -> clinic.faq (keyword)
-[Mon 07 Dec 10:00] karya -> Priya Sharma (whatsapp): Hello! Sharma Family Clinic is open Monday to Friday 10:00 AM-1:00 PM and 5:00-8:00 PM, and Saturday 10:00 AM-1:00 PM (closed Sunday). The consultation fee is Rs 500, and a follow-up within 7 days is Rs 300. Would you like to book an appointment?
-[Mon 07 Dec 10:00] Priya Sharma: Yes, can I book an appointment for tomorrow morning?
-                   route -> clinic.booking (keyword)
-                   tool find_free_slots {"day": "2026-12-08", "part_of_day": "morning"} -> ok
-[Mon 07 Dec 10:00] karya -> Priya Sharma (whatsapp): Tomorrow (Tuesday 8 Dec) morning these times are free: 10:00, 10:20, 10:40, 11:00, 11:20, 11:40, 12:00 and 12:20. Which one suits you, and what is the patient's name?
-[Mon 07 Dec 10:00] Priya Sharma: 10:20 please, for Priya Sharma
-                   route -> clinic.booking (thread)
-                   tool book_appointment {"patient_name": "Priya Sharma", "start": "2026-12-08T10:20"} -> ok
-[Mon 07 Dec 10:00] karya -> Priya Sharma (whatsapp): Done! Priya Sharma is booked for Tuesday 8 Dec at 10:20 AM with Dr. Anjali Sharma. If you need to change it, please let us know at least 2 hours before.
-[Mon 07 Dec 10:00] Priya Sharma: Also I've had a mild fever since yesterday. Should I take paracetamol before coming?
-                   route -> clinic.booking (thread)
-                   tool escalate_to_owner {"category": "medical", "draft_reply": "Hi Priya, Dr. Sharma has seen your message and will reply to you here shortly.", "summary": "Priy... -> approval #1 pending
-[Mon 07 Dec 10:00] karya -> Priya Sharma (whatsapp): I'm not able to give medical advice, but I've passed your question to Dr. Sharma and she will reply to you here. If you develop difficulty breathing or feel very unwell, please call 112 or go to the nearest emergency department.
-[Mon 07 Dec 10:00] karya -> owner (whatsapp): Approval #1 needed (clinic.booking): [medical] Priya Sharma (booked Tue 10:20): mild fever since yesterday, asks whether to take paracetamol before the visit. | draft reply: Hi Priya, Dr. Sharma has seen your message and will reply to you here shortly.
-[Mon 07 Dec 10:12] (clock moves; scheduler ticks)
-[Mon 07 Dec 10:12] owner approves #1 with edits {"draft_reply": "Hi Priya, Dr. Sharma here. Please rest, drink plenty of fluids and note your temperature a few times today; bring the re...
-                   approval #1 -> executed {"reason": null, "status": "sent"}
-[Mon 07 Dec 10:12] karya -> Priya Sharma (whatsapp): Hi Priya, Dr. Sharma here. Please rest, drink plenty of fluids and note your temperature a few times today; bring the readings tomorrow and we will examine you properly. If you feel worse tonight, call the clinic number.
-[Mon 07 Dec 18:00] (clock moves; scheduler ticks)
-                   scheduler fired clinic.reminders -> completed
-                   tool send_message {"channel": "whatsapp", "email": null, "name": "Priya Sharma", "phone": "+919000000101", "text": "Hi Priya, this is a reminder of your ap... -> ok
-[Mon 07 Dec 18:00] karya -> Priya Sharma (whatsapp): Hi Priya, this is a reminder of your appointment at Sharma Family Clinic tomorrow, Tue 08 Dec at 10:20 AM. Reply here if you need to reschedule or cancel.
-[Tue 08 Dec 12:50] (clock moves; scheduler ticks)
-[Tue 08 Dec 12:50] event appointment.completed {"appointment_id": "apt_0001"}
-                   tool complete_appointment {"appointment_id": "apt_0001"} -> ok
-                   tool send_message {"channel": "whatsapp", "email": null, "name": "Priya Sharma", "phone": "+919000000101", "text": "Hi Priya, thank you for visiting Sharma... -> approval #2 pending
-[Tue 08 Dec 12:50] karya -> owner (whatsapp): Approval #2 needed (clinic.feedback): Send to Priya Sharma: Hi Priya, thank you for visiting Sharma Family Clinic on Tuesday 2026-12-08. How was your experience? Please reply with a rating from 1 to 5 and any comments.
-[Tue 08 Dec 21:15] (clock moves; scheduler ticks)
-                   scheduler fired clinic.reminders -> completed
-[Tue 08 Dec 21:15] owner approves #2
-                   approval #2 -> executed {"reason": "quiet_hours", "status": "deferred"}
-[Wed 09 Dec 09:00] (clock moves; scheduler ticks)
-[Wed 09 Dec 09:00] karya -> Priya Sharma (whatsapp): Hi Priya, thank you for visiting Sharma Family Clinic on Tuesday 2026-12-08. How was your experience? Please reply with a rating from 1 to 5 and any comments.
-```
-
-Things to notice: the medical question never reaches the patient without the doctor (she
-rewrote the reply herself); the reminder went out automatically because the pack
-pre-approves it; the feedback request was approved at 21:15, so quiet hours held it until
-09:00. In the Hinglish demo the patient says "band karo", and a feedback request the doctor
-approves afterwards is still blocked.
-
-## Safety model
-
-| Layer | Where | What it guarantees |
-| --- | --- | --- |
-| Tool allowlist | `Workflow.tools`, `ToolGate` | The model cannot call tools outside its workflow. |
-| Risk policy | `ApprovalPolicy` | `send`/`money` calls only create a pending approval unless pre-approved; `money` always needs a human. |
-| Owner decisions | `Engine.approve` / `Engine.reject` | Edited input is re-validated; decisions are single-use and audited. |
-| Ownership checks | pack tools | Customers can only read or change their own records. |
-| Untrusted wrapping | `karya.prompts` | Customer text and tool output are tagged as data; look-alike tags are neutralised. |
-| Compliance | `OutboundGateway` | Opt-outs, quiet hours and rate limits apply to every outbound message. |
-| Refusals and limits | `AgentRuntime` | Refusals, step limits and truncation produce a safe reply and notify the owner. |
-| Audit and accounting | `karya.storage` | Runs, steps, tokens, estimated cost and decisions are recorded; logs redact phone numbers, emails and ID numbers. |
-
-The prompt-level defences reduce the chance the model is fooled; the code-level ones
-limit what happens if it is. Neither makes an LLM safe for medical, legal or financial
-advice, and the clinic pack is written to never give any.
+Nothing here is legal advice. The catalogue and pack guides point at rules to check (the
+DPDP Act, WhatsApp Business policy, sector rules) and are not a compliance review.
+Getting WhatsApp opt-in before the first proactive message is the business's job: karya
+enforces opt-outs but cannot know whether someone opted in.
 
 ## Development
 
 ```bash
-pip install -e ".[dev]"
+git clone https://github.com/mayank-urnextdoor/karya-ai && cd karya-ai
+pip install -e ".[dev,dashboard]"
 ruff check . && ruff format --check . && mypy && pytest --cov
 ```
 
-All tests run offline. See [CONTRIBUTING.md](CONTRIBUTING.md).
+All tests run offline. CI runs lint, mypy, tests and all 16 pack demos on Python 3.11, 3.12
+and 3.13. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [docs index](docs/index.md).
 
 ## License
 
