@@ -25,9 +25,13 @@ agent can tell the guest (or reply `NO_REPLY` when the confirmation was already 
 
 - **Calendar**: one event per reservation (`metadata.kind = "reservation"`,
   `metadata.party_size`). Capacity is counted in covers, so one calendar serves the room.
-- **Sheets** tabs: `orders`, `reviews` (rows are appended by a review connector or the
+- **Sheets** tabs: `takeaway_orders`, `reviews` (rows are appended by a review connector or the
   owner; WhatsApp feedback rows carry the guest's phone), `inventory`
   (`item, unit, on_hand, reorder_level, supplier`). Samples are in `data/`.
+- **Tab name `takeaway_orders`.** Earlier versions called this tab `orders`, the same name
+  as the retail pack's order tab, which has different columns. If your restaurant
+  spreadsheet still has an `orders` tab from an earlier version, rename it to
+  `takeaway_orders` (the columns are unchanged).
 - **Profile** (`karya.yaml`): `services.menu` (name, price, veg, category, allergens as
   written by the owner, `available`), `services.reservations`, `services.takeaway`,
   `policies.allergens`, `policies.offers`.

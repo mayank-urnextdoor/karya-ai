@@ -386,6 +386,6 @@ async def test_restaurant_salon_and_clinic_load_together() -> None:
     )
     await engine.setup()
     sheets = registry.sheets
-    for tab in ("appointments", "orders", "reviews", "inventory", "customers"):
+    for tab in ("appointments", "takeaway_orders", "reviews", "inventory", "customers"):
         assert await sheets.headers(tab), tab
     assert len(await sheets.read_rows("customers")) == 5

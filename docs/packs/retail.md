@@ -92,8 +92,8 @@ and leaves a real (non in-memory) store alone. Keyword routing across packs scor
 keywords by specificity (multi-word and rarer keywords count more; stop-words such as
 "where" or "kya" barely count), so "where is my order" no longer lands in the clinic's
 FAQ; see ARCHITECTURE.md. Multi-pack engines are supported mainly for testing: a
-deployment normally runs one business. The restaurant pack also has an `orders` tab with
-different columns, so do not combine the two on one spreadsheet.
+deployment normally runs one business. The restaurant pack keeps its takeaway orders in a
+separate `takeaway_orders` tab, so the two packs never share an `orders` tab.
 
 ## Demos
 

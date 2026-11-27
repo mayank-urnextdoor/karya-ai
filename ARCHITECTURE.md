@@ -304,8 +304,9 @@ if no `sheets` store exists, then adds each **missing** tab, from `data_dir/<tab
 that file exists, else from the given headers (and rows). Existing tabs are left untouched,
 so it is idempotent and works whatever order packs are loaded in. A real store (Google
 Sheets) is never seeded: its tabs belong to the owner. Two packs using the same tab name
-with different columns (restaurant and retail both have `orders`) are logged as a warning;
-it only matters when such packs share one in-memory store.
+with different columns are logged as a warning; it only matters when such packs share one
+in-memory store. The built-in packs use distinct tab names (restaurant's takeaway orders
+live in `takeaway_orders`, retail's orders in `orders`).
 
 Demo scripts (`karya.demo`): `load_demo(path) -> DemoScript`,
 `await run_demo(pack, script, *, echo=None) -> DemoResult` (fails if a scripted model turn is

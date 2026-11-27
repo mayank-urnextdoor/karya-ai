@@ -8,7 +8,8 @@ calendar serves the whole dining room.
 
 ``sheets`` (:class:`SheetsStore`) tabs:
 
-* ``orders``    - takeaway orders (``ORDER_HEADERS``)
+* ``takeaway_orders`` - takeaway orders (``ORDER_HEADERS``); not ``orders``, which is
+  the retail pack's tab with different columns
 * ``reviews``   - guest reviews and the owner-approved replies (``REVIEW_HEADERS``)
 * ``inventory`` - ``item, unit, on_hand, reorder_level, supplier``
 
@@ -42,7 +43,7 @@ from karya.events import Contact
 from karya.language import Lang, by_language, detect_language, language_for
 from karya.tools import AnyTool, ToolContext, ToolError, next_sequential_id, tool
 
-ORDERS = "orders"
+ORDERS = "takeaway_orders"
 REVIEWS = "reviews"
 INVENTORY = "inventory"
 ORDER_HEADERS = [

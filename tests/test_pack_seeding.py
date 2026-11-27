@@ -36,9 +36,9 @@ async def _tabs_after_setup(order: list[str] | tuple[str, ...]) -> dict[str, int
     return {tab: len(await store.read_rows(tab)) for tab in store._rows}
 
 
-# restaurant and retail both call their tab "orders" (with different columns). A real
-# deployment runs one business, so this only matters when packs are combined for tests.
-SHARED_TABS = {"orders"}
+# No two built-in packs share a tab name (restaurant's is "takeaway_orders", retail's
+# "orders"), so every tab has one owner whatever the load order.
+SHARED_TABS: set[str] = set()
 
 
 async def _expected() -> dict[str, int]:
@@ -67,8 +67,18 @@ async def test_every_load_order_seeds_every_tab() -> None:
             assert seeded[tab] == expected[tab], (order, tab)
 
 
-async def test_tab_name_clash_is_logged(caplog: pytest.LogCaptureFixture) -> None:
-    await _tabs_after_setup(["restaurant", "retail"])
+async def test_restaurant_and_retail_no_longer_share_a_tab(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    tabs = await _tabs_after_setup(["restaurant", "retail"])
+    assert "takeaway_orders" in tabs and "orders" in tabs
+    assert "already exists without columns" not in caplog.text
+
+
+def test_tab_name_clash_is_logged(caplog: pytest.LogCaptureFixture) -> None:
+    registry = ConnectorRegistry()
+    ensure_sheet_tabs(registry, {"orders": ["order_id", "phone"]})
+    ensure_sheet_tabs(registry, {"orders": ["order_id", "items"]})
     assert "already exists without columns" in caplog.text
 
 

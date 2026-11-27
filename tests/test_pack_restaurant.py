@@ -129,7 +129,7 @@ async def test_english_demo_end_to_end() -> None:
     assert '"reply_status": "queued"' in text
     assert text.rstrip().endswith("Hope to see you again soon.")
     engine = result.engine
-    order = (await engine.connectors.sheets.find_rows("orders", order_id="ord_0003"))[0]
+    order = (await engine.connectors.sheets.find_rows(ORDERS, order_id="ord_0003"))[0]
     assert order.values["status"] == "confirmed" and order.values["total_inr"] == "740"
     review = (await engine.connectors.sheets.find_rows("reviews", review_id="rev_0004"))[0]
     assert review.values["reply_status"] == "queued"
@@ -263,7 +263,7 @@ async def test_order_validation() -> None:
         )
         await _say(engine, clock, ARJUN, "order takeaway")
         assert error in tool_results(provider)[-1], error
-    assert len(await engine.connectors.sheets.read_rows("orders")) == 2  # samples only
+    assert len(await engine.connectors.sheets.read_rows(ORDERS)) == 2  # samples only
 
 
 async def test_cannot_confirm_or_see_someone_elses_order() -> None:
@@ -280,7 +280,7 @@ async def test_cannot_confirm_or_see_someone_elses_order() -> None:
     provider.queue(_call("my_takeaway_orders"), {"text": "none"})
     await _say(engine, clock, MALLORY, "my order status")
     assert tool_results(provider)[-1] == "[]"
-    row = (await engine.connectors.sheets.find_rows("orders", order_id="ord_0003"))[0]
+    row = (await engine.connectors.sheets.find_rows(ORDERS, order_id="ord_0003"))[0]
     assert row.values["status"] == "awaiting_confirmation"
 
 
@@ -374,7 +374,7 @@ async def test_discount_is_money_and_always_needs_the_owner() -> None:
     assert (await engine.approve(first)).status == "executed"
     too_much = await engine.approve(second)
     assert too_much.status == "failed" and "above the allowed maximum" in str(too_much.result)
-    row = (await engine.connectors.sheets.find_rows("orders", order_id="ord_0003"))[0]
+    row = (await engine.connectors.sheets.find_rows(ORDERS, order_id="ord_0003"))[0]
     assert row.values["total_inr"] == str(740 - 72)
     with pytest.raises(ValueError, match="cannot be auto-approved"):
         await _engine(
