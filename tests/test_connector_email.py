@@ -76,9 +76,11 @@ def raw_mail(
 class FakeIMAP:
     """Just enough of ``imaplib.IMAP4`` for the connector (UID SEARCH/FETCH/STORE)."""
 
-    def __init__(self, mailbox: dict[bytes, bytes]) -> None:
+    def __init__(self, mailbox: dict[bytes, bytes], *, keywords: bool = True) -> None:
         self.mailbox = mailbox
         self.seen: set[bytes] = set()
+        self.keywords: dict[bytes, set[str]] = {}
+        self.supports_keywords = keywords
         self.log: list[tuple[Any, ...]] = []
 
     def __call__(self, _: EmailSettings) -> FakeIMAP:
@@ -95,15 +97,28 @@ class FakeIMAP:
     def uid(self, command: str, *args: str) -> tuple[str, list[Any]]:
         self.log.append(("uid", command, *args))
         if command == "SEARCH":
-            unseen = [u for u in sorted(self.mailbox) if u not in self.seen]
+            assert args[0] == "UNSEEN"
+            excluded = args[2] if args[1:2] == ("UNKEYWORD",) else None
+            unseen = [
+                u
+                for u in sorted(self.mailbox, key=int)
+                if u not in self.seen and excluded not in self.keywords.get(u, set())
+            ]
             return "OK", [b" ".join(unseen)]
         if command == "FETCH":
             uid = args[0].encode()
             assert "PEEK" in args[1], "must not mark seen on fetch"
             return "OK", [(b"1 (UID " + uid + b" BODY[] {n}", self.mailbox[uid]), b")"]
         if command == "STORE":
-            assert args[1:] == ("+FLAGS", "(\\Seen)")
-            self.seen.update(u.encode() for u in args[0].split(","))
+            assert args[1] == "+FLAGS"
+            uids = [u.encode() for u in args[0].split(",")]
+            if args[2] == "(\\Seen)":
+                self.seen.update(uids)
+                return "OK", []
+            if not self.supports_keywords:
+                return "NO", [b"keywords not supported"]
+            for u in uids:
+                self.keywords.setdefault(u, set()).add(args[2].strip("()"))
             return "OK", []
         raise AssertionError(command)
 
@@ -234,6 +249,73 @@ async def test_poll_dispatches_unseen_marks_seen_and_skips_robots(db: Database) 
     await restarted.start(sink)
     assert await restarted.poll_once() == 0
     assert len(sink.events) == 2
+
+
+POISON_FROM = "=?utf-8?q?Evil=0D=0ABcc:_x?= <evil@example.com>"
+
+
+def poison_mail(n: int) -> bytes:
+    """A From display name that decodes to CR/LF (``email.policy.default`` raises)."""
+    head = f"From: {POISON_FROM}\r\nTo: {BUSINESS}\r\nSubject: hi\r\n"
+    return f"{head}Message-ID: <poison{n}@evil.example>\r\n\r\nspam {n}\r\n".encode()
+
+
+def test_parse_email_survives_crlf_display_name() -> None:
+    parsed = parse_email(poison_mail(1))
+    assert parsed.sender == "evil@example.com"
+    assert parsed.sender_name is not None
+    assert "\r" not in parsed.sender_name and "\n" not in parsed.sender_name
+    assert parsed.text == "spam 1"
+
+
+async def test_poison_mail_cannot_starve_the_inbox(db: Database) -> None:
+    mailbox = {str(i).encode(): poison_mail(i) for i in range(1, 26)}
+    mailbox[b"26"] = raw_mail(message_id="<real@example.com>")
+    imap = FakeIMAP(mailbox)
+    connector = ImapSmtpConnector(settings(max_per_poll=25), db=db, imap_factory=imap)
+    sink = Sink()
+    await connector.start(sink)
+    for _ in range(2):
+        await connector.poll_once()
+    assert "Can I book for tomorrow?" in [e.text for e in sink.events]
+    assert imap.seen == set(mailbox)
+    for event in sink.events:
+        assert event.contact is not None and "\n" not in (event.contact.name or "")
+
+
+@pytest.mark.parametrize("keywords", [True, False])
+async def test_unprocessable_mail_is_flagged_not_refetched(
+    db: Database, monkeypatch: pytest.MonkeyPatch, keywords: bool
+) -> None:
+    import karya.connectors.email_imap as module
+
+    real_parse = module.parse_email
+
+    def flaky_parse(raw: bytes) -> Any:
+        if b"poison" in raw:
+            raise ValueError("cannot parse")
+        return real_parse(raw)
+
+    monkeypatch.setattr(module, "parse_email", flaky_parse)
+    mailbox = {str(i).encode(): poison_mail(i) for i in range(1, 26)}
+    mailbox[b"26"] = raw_mail(message_id="<real@example.com>")
+    imap = FakeIMAP(mailbox, keywords=keywords)
+    connector = ImapSmtpConnector(settings(max_per_poll=25), db=db, imap_factory=imap)
+    sink = Sink()
+    await connector.start(sink)
+    assert await connector.poll_once() == 0  # 25 failures, all flagged
+    assert await connector.poll_once() == 1  # the real mail is no longer starved
+    assert sink.events[0].text == "Can I book for tomorrow?"
+    assert await connector.poll_once() == 0
+    fetches = [entry for entry in imap.log if entry[:2] == ("uid", "FETCH")]
+    assert len(fetches) == 26  # failed mail is never fetched again
+    if keywords:
+        assert all(imap.keywords[str(i).encode()] == {"$KaryaFailed"} for i in range(1, 26))
+        assert b"1" not in imap.seen  # stays unread for the owner to look at
+    else:
+        assert imap.seen == set(mailbox)
+    audit = db.audit.list_all(action_prefix="email.unprocessable")
+    assert len(audit) == 25
 
 
 # ------------------------------------------------------------------------- sending

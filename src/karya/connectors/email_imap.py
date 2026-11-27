@@ -2,12 +2,16 @@
 
 Inbound
     Every ``poll_seconds`` the connector opens an IMAP session (TLS by default), selects
-    the mailbox, searches ``UNSEEN`` and fetches each message with ``BODY.PEEK[]`` so it is
-    *not* marked seen until the engine has handled it. Each message becomes an
-    :class:`~karya.events.Event` with plain text only: the ``text/plain`` part (or
-    tag-stripped HTML), with quoted replies and signatures removed. Auto-replies, bounces
-    and mailing-list traffic are marked seen and skipped so the agent never talks to
-    another robot. Message-ID based de-duplication guards against reprocessing.
+    the mailbox, searches ``UNSEEN UNKEYWORD $KaryaFailed`` and fetches each message
+    with ``BODY.PEEK[]`` so it is *not* marked seen until the engine has handled it.
+    Each message becomes an :class:`~karya.events.Event` with plain text only: the
+    ``text/plain`` part (or tag-stripped HTML), with quoted replies and signatures
+    removed. Auto-replies, bounces and mailing-list traffic are marked seen and skipped so
+    the agent never talks to another robot. Message-ID based de-duplication guards
+    against reprocessing. Headers are parsed defensively (a hostile header falls back to
+    its raw value), and a message that still cannot be processed is flagged
+    ``$KaryaFailed`` (or marked seen if the server has no custom keywords) and audited, so
+    it can never block the inbox.
 
 Threading
     ``Event.thread_id`` is ``email:<root Message-ID>`` where the root is the first id in
@@ -40,6 +44,7 @@ import smtplib
 import ssl
 from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
+from email.header import decode_header, make_header
 from email.message import EmailMessage, Message
 from email.utils import formataddr, getaddresses, make_msgid, parseaddr, parsedate_to_datetime
 from html.parser import HTMLParser
@@ -67,6 +72,9 @@ __all__ = [
 ]
 
 log = logging.getLogger("karya.connectors.email")
+
+FAILED_KEYWORD = "$KaryaFailed"
+"""IMAP keyword set on mail that could not be processed (kept unread, never re-fetched)."""
 
 _SECRET_OPTIONS = frozenset({"password", "smtp_password", "username", "smtp_username"})
 
@@ -288,28 +296,80 @@ class ParsedEmail(BaseModel):
         return self.in_reply_to or self.message_id
 
 
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+_ANGLE_ADDR = re.compile(r"<([^<>\s]+@[^<>\s]+)>\s*$")
+
+
+def _one_line(value: str) -> str:
+    """Collapse CR/LF and other control characters (header values are single-line)."""
+    return _CONTROL.sub(" ", value).strip()
+
+
+def _decode_words(value: str) -> str:
+    try:
+        return str(make_header(decode_header(value)))
+    except Exception:  # malformed encoded-words: keep the raw text
+        return value
+
+
+def _raw_header(msg: Message, name: str) -> str:
+    for key, value in msg.raw_items():
+        if key.lower() == name.lower():
+            return str(value)
+    return ""
+
+
+def _header(msg: Message, name: str) -> str:
+    """A header as one line of text; never raises.
+
+    ``email.policy.default`` parses headers lazily and raises on hostile values (e.g. an
+    encoded display name that decodes to CR/LF). One bad header must not make the whole
+    message unprocessable, so fall back to decoding the raw value ourselves.
+    """
+    try:
+        value = str(msg.get(name, "") or "")
+    except Exception:
+        value = _decode_words(_raw_header(msg, name))
+    return _one_line(value)
+
+
+def _sender(msg: Message) -> tuple[str, str]:
+    """``(display name, address)`` of ``From:``, tolerant of malformed display names."""
+    try:
+        name, address = parseaddr(str(msg.get("From", "") or ""))
+    except Exception:
+        raw = _one_line(_raw_header(msg, "From"))
+        angle = _ANGLE_ADDR.search(raw)
+        if angle is None:
+            name, address = parseaddr(raw)
+        else:
+            name, address = raw[: angle.start()].strip().strip('"'), angle.group(1)
+        name = _decode_words(name)
+    return _one_line(name), _one_line(address)
+
+
 def _is_automated(msg: Message, sender: str) -> bool:
-    auto = (msg.get("Auto-Submitted") or "no").strip().lower()
-    precedence = (msg.get("Precedence") or "").strip().lower()
+    auto = (_header(msg, "Auto-Submitted") or "no").lower()
+    precedence = _header(msg, "Precedence").lower()
     local = sender.split("@")[0].lower()
     return (
         auto != "no"
         or precedence in {"bulk", "junk", "list", "auto_reply"}
-        or msg.get("List-Id") is not None
-        or msg.get("X-Autoreply") is not None
-        or msg.get("X-Autorespond") is not None
+        or "List-Id" in msg
+        or "X-Autoreply" in msg
+        or "X-Autorespond" in msg
         or local in {"mailer-daemon", "postmaster", "noreply", "no-reply", "donotreply"}
     )
 
 
 def parse_email(raw: bytes) -> ParsedEmail:
     msg = email.message_from_bytes(raw, policy=email.policy.default)
-    name, address = parseaddr(str(msg.get("From", "")))
-    message_ids = _ids(str(msg.get("Message-ID", "")))
-    in_reply_to = _ids(str(msg.get("In-Reply-To", "")))
+    name, address = _sender(msg)
+    message_ids = _ids(_header(msg, "Message-ID"))
+    in_reply_to = _ids(_header(msg, "In-Reply-To"))
     date: datetime | None = None
     with contextlib.suppress(TypeError, ValueError, IndexError):
-        date = parsedate_to_datetime(str(msg.get("Date", "")))
+        date = parsedate_to_datetime(_header(msg, "Date"))
         if date is not None and date.tzinfo is None:
             date = date.replace(tzinfo=UTC)
     fallback_id = f"<no-id-{hashlib.sha256(raw).hexdigest()[:24]}@karya.invalid>"
@@ -317,11 +377,11 @@ def parse_email(raw: bytes) -> ParsedEmail:
         message_id=message_ids[0] if message_ids else fallback_id,
         sender=address.strip().lower(),
         sender_name=name or None,
-        subject=str(msg.get("Subject", "") or "").strip(),
+        subject=_header(msg, "Subject"),
         text=strip_quoted(extract_text(msg)),
         attachments=_attachments(msg),
         in_reply_to=in_reply_to[0] if in_reply_to else None,
-        references=_ids(str(msg.get("References", ""))),
+        references=_ids(_header(msg, "References")),
         date=date,
         automated=_is_automated(msg, address),
     )
@@ -428,18 +488,29 @@ class ImapSmtpConnector:
         """Fetch UNSEEN mail, dispatch events, then mark handled mail seen."""
         fetched = await asyncio.to_thread(self._fetch_unseen)
         handled: list[bytes] = []
+        failed: list[bytes] = []
         dispatched = 0
         for uid, raw in fetched:
             try:
                 parsed = parse_email(raw)
-            except Exception:
-                log.exception("could not parse email uid=%s; leaving it unseen", uid)
+                if await self._dispatch(parsed):
+                    dispatched += 1
+            except Exception as exc:
+                # Never leave a message that cannot be processed in the UNSEEN set: the
+                # search would return it first on every poll and starve the inbox.
+                log.exception("could not process email uid=%s; flagging it", uid)
+                failed.append(uid)
+                if self.db is not None:
+                    self.db.audit.record(
+                        "system",
+                        "email.unprocessable",
+                        subject=f"imap_uid:{uid.decode(errors='replace')}",
+                        error=type(exc).__name__,
+                    )
                 continue
             handled.append(uid)
-            if await self._dispatch(parsed):
-                dispatched += 1
-        if handled:
-            await asyncio.to_thread(self._mark_seen, handled)
+        if handled or failed:
+            await asyncio.to_thread(self._store_flags, handled, failed)
         return dispatched
 
     def _fetch_unseen(self) -> list[tuple[bytes, bytes]]:
@@ -447,7 +518,7 @@ class ImapSmtpConnector:
         try:
             conn.login(self.settings.username, self.settings.password.get_secret_value())
             conn.select(self.settings.mailbox)
-            status, data = conn.uid("SEARCH", "UNSEEN")
+            status, data = conn.uid("SEARCH", "UNSEEN", "UNKEYWORD", FAILED_KEYWORD)
             if status != "OK" or not data or not data[0]:
                 return []
             uids = data[0].split()[: self.settings.max_per_poll]
@@ -465,12 +536,27 @@ class ImapSmtpConnector:
             with contextlib.suppress(Exception):
                 conn.logout()
 
-    def _mark_seen(self, uids: list[bytes]) -> None:
+    def _store_flags(self, seen: list[bytes], failed: list[bytes]) -> None:
+        """Mark handled mail ``\\Seen``; flag failed mail ``$KaryaFailed``.
+
+        Failed mail stays unread so the owner notices it in their mail client, but the
+        keyword keeps it out of the next search. Servers that refuse custom keywords get
+        ``\\Seen`` instead (the failure is in the audit log either way).
+        """
         conn = self._imap_factory(self.settings)
         try:
             conn.login(self.settings.username, self.settings.password.get_secret_value())
             conn.select(self.settings.mailbox)
-            conn.uid("STORE", b",".join(uids).decode(), "+FLAGS", "(\\Seen)")
+            if seen:
+                conn.uid("STORE", b",".join(seen).decode(), "+FLAGS", "(\\Seen)")
+            if failed:
+                uids = b",".join(failed).decode()
+                try:
+                    status, _ = conn.uid("STORE", uids, "+FLAGS", f"({FAILED_KEYWORD})")
+                except imaplib.IMAP4.error:
+                    status = "NO"
+                if status != "OK":
+                    conn.uid("STORE", uids, "+FLAGS", "(\\Seen)")
         finally:
             with contextlib.suppress(Exception):
                 conn.logout()

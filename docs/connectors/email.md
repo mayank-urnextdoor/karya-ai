@@ -45,7 +45,7 @@ is not implemented. Zoho Mail and most cPanel/hosting mailboxes accept app passw
 ## How inbound works
 
 1. Every `poll_seconds` the connector logs in, selects the mailbox and runs
-   `UID SEARCH UNSEEN` (at most 25 messages per poll).
+   `UID SEARCH UNSEEN UNKEYWORD $KaryaFailed` (at most 25 messages per poll).
 2. Each message is fetched with `BODY.PEEK[]`, so it is **not** marked read yet.
 3. The text is extracted: the `text/plain` part, or the HTML part with tags, `<style>`,
    `<blockquote>` and Gmail quote blocks removed. Quoted replies are stripped: `>` lines,
@@ -59,6 +59,13 @@ is not implemented. Zoho Mail and most cPanel/hosting mailboxes accept app passw
 5. The event goes to the engine, and then the batch is marked `\Seen`. Message-IDs are
    remembered in the database, so a message that turns up unread again is not processed
    twice.
+6. Headers are parsed defensively: a hostile header (for example a display name that
+   decodes to a line break) falls back to its raw, single-line value instead of failing
+   the whole message. If a message still cannot be processed, it is flagged with the IMAP
+   keyword `$KaryaFailed`, left unread for you to look at, recorded in the audit log as
+   `email.unprocessable` and never fetched again. Servers that do not allow custom
+   keywords get `\Seen` instead. Either way a batch of bad mail can never block the
+   messages behind it.
 
 ## Threading
 
