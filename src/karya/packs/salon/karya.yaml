@@ -1,0 +1,77 @@
+# karya.yaml - sample profile for the `salon` pack.
+# Everything here is example data for a fictional salon. Replace it with your own.
+pack: salon
+
+business:
+  name: Glow & Groom Salon
+  type: salon
+  description: Neighbourhood unisex salon for haircuts, grooming, hair spa and skin clean-ups. (Sample data.)
+  timezone: Asia/Kolkata
+  languages: [en, hi, hinglish]
+  address: "Shop 12, Example Arcade, Sample Colony, Indore, Madhya Pradesh"
+  phone: "+91 90000 00400"
+  hours:
+    mon: []
+    tue: ["10:00-20:00"]
+    wed: ["10:00-20:00"]
+    thu: ["10:00-20:00"]
+    fri: ["10:00-20:00"]
+    sat: ["09:30-20:30"]
+    sun: ["09:30-20:30"]
+  services:
+    menu:
+      - {name: "Haircut (men)", minutes: 30, price_inr: 250, rebook_weeks: 4}
+      - {name: "Haircut + beard trim", minutes: 45, price_inr: 350, rebook_weeks: 3}
+      - {name: "Beard trim", minutes: 15, price_inr: 120, rebook_weeks: 2}
+      - {name: "Haircut (women)", minutes: 45, price_inr: 600, rebook_weeks: 6}
+      - {name: "Hair spa", minutes: 60, price_inr: 1200, rebook_weeks: 4}
+      - {name: "Global hair colour", minutes: 120, price_inr: 3500, rebook_weeks: 8}
+      - {name: "Eyebrow threading", minutes: 15, price_inr: 60, rebook_weeks: 3}
+      - {name: "Clean-up facial", minutes: 45, price_inr: 900, rebook_weeks: 4}
+    stylists:
+      - name: Imran
+        services: ["Haircut (men)", "Haircut + beard trim", "Beard trim"]
+        off_days: [thu]
+      - name: Neha
+        services: ["Haircut (women)", "Hair spa", "Global hair colour", "Haircut (men)"]
+        off_days: [fri]
+      - name: Ritu
+        services: ["Eyebrow threading", "Clean-up facial", "Hair spa", "Haircut (women)"]
+        off_days: [tue]
+    booking:
+      slot_step_minutes: 15
+      min_notice_minutes: 60
+      max_upcoming_per_customer: 3
+    rebooking:
+      max_per_run: 20
+    review_link: "https://example.com/review/glow-and-groom"
+    payment_modes: [cash, UPI, card]
+  policies:
+    cancellation: "Please cancel or reschedule at least 3 hours before your appointment."
+    late_arrival: "If you are more than 15 minutes late we may need to shorten or move the service."
+    colour_patch_test: "Hair colour needs a patch test at the salon at least 48 hours before the first colour service."
+    skin_and_scalp: "Our team does not give medical advice. For skin or scalp conditions please see a dermatologist."
+    promotions: "We only send rebooking reminders and offers to customers who agreed to receive them."
+  owner:
+    name: Sample Owner (Glow & Groom)
+    phone: "+919000000400"
+  owner_channel: whatsapp
+
+compliance:
+  quiet_hours: {start: "21:00", end: "09:00"}
+  max_outbound_per_contact_per_hour: 10
+
+llm:
+  provider: anthropic
+  model: claude-sonnet-5-5
+  effort: medium
+  max_steps: 8
+
+storage:
+  path: karya.db
+
+# Per-workflow approval overrides. Uncomment to send review requests without asking
+# each time (reminders are pre-approved by the pack; rebooking nudges are promotional
+# and should stay owner-approved).
+# workflows:
+#   salon.review_request: {auto_approve: [send_message]}
