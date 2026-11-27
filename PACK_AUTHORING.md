@@ -47,12 +47,19 @@ Built-in packs only need a module in `karya.packs` that defines `PACK`.
      "missing" and "not yours";
    - send only through `ctx.outbound.send(...)` or the built-in `send_message` /
      `escalate_to_owner` tools, never a connector directly;
+   - give every proactive send a `message_type` (`ctx.outbound.send(..., message_type=
+     "appointment_reminder")` or `"message_type"` in the `send_message` input) so WhatsApp
+     can use the matching approved template; reuse a name from
+     `karya.outbound.MESSAGE_TYPES` where one fits;
    - return small, JSON-friendly dicts (local times as `HH:MM`, dates as ISO).
 5. **Workflows**:
    - `on_message(keywords=..., intents=..., default=...)` for conversations. Include the
      English, Hindi-in-Latin-script and Hinglish words customers actually type
      (`"kitna"`, `"kab"`, `"shift kar do"`). Exactly one message workflow per pack should be
-     `default=True`;
+     `default=True`. Keywords are scored by specificity (ARCHITECTURE.md section 6):
+     multi-word phrases (`"site visit"`, `"kab aayega"`) and words specific to your business
+     (`"awb"`, `"haircut"`) route best; stop-words such as `"where"`, `"kya"`, `"kab"` only
+     decide when nothing else matched, so do not rely on them alone;
    - `on_schedule("0 18 * * *")` for proactive jobs (cron is in business time);
    - `on_event("order.ready")` for domain events pushed by connectors or `POST /events`;
    - keep `tools` minimal per workflow;
@@ -65,15 +72,43 @@ Built-in packs only need a module in `karya.packs` that defines `PACK`.
 6. **Escalation**: put `escalate_to_owner` on every LLM workflow and tell the persona when
    to use it (complaints, refunds, anything outside policy, anything sensitive).
 7. **Stores**: if your tools need `ctx.connectors.sheets` / `.calendar`, list them in
-   `required_stores` and register in-memory fakes in `setup` *only if none is registered*
-   (`registry.has_store(...)`), so real stores can replace them.
-8. **Demos**: at least one English and one Hinglish script in `demos/`. Every scripted
+   `required_stores` and seed them in `setup` with the core helpers, which leave real
+   stores alone and work in any pack load order:
+
+   ```python
+   from karya.pack import ensure_calendar_store, ensure_sheet_tabs
+
+   async def setup(registry: ConnectorRegistry, data_dir: Path) -> None:
+       ensure_calendar_store(registry)
+       ensure_sheet_tabs(registry, {"orders": ORDER_HEADERS}, data_dir=data_dir)
+   ```
+
+   Tab names are shared by all packs on one spreadsheet, so prefer names specific to
+   your pack.
+8. **Language**: do not write your own detection. Templated messages pick their language
+   with `karya.language.language_for(ctx, contact, hint=row.get("language"))` and format it
+   with `pick({"en": ..., "hi": ..., "hinglish": ...}, lang, **values)`. The engine records
+   each customer's language from their inbound messages; an owner's explicit choice
+   (`set_language_preference`) always wins; your record's value is only a hint.
+9. **Demos**: at least one English and one Hinglish script in `demos/`. Every scripted
    model turn must be consumed (the runner fails otherwise). Show an approval and a
    compliance behaviour (opt-out or quiet hours). Use clearly fake phone numbers
    (`+9190000001xx`) and sample names.
-9. **Tests**: a `tests/test_<pack>_pack.py` that runs each demo through `run_demo` and
-   asserts the important lines, plus direct tests for ownership checks and tool
-   validation. Everything must run offline.
+10. **Tests**: a `tests/test_<pack>_pack.py` that runs each demo through `run_demo` and
+    asserts the important lines, plus direct tests for ownership checks and tool
+    validation. Everything must run offline. `karya.testing` does the plumbing:
+
+    ```python
+    from karya.testing import build_test_engine, call, last_tool_result, reply, say, sent_texts
+
+    async def test_price_lookup() -> None:
+        engine = await build_test_engine(packs=["bakery"])
+        engine.provider.queue(call("price_of", item="brownie"), reply("Rs 60."))
+        result = await say(engine, "brownie kitne ka hai?")
+        assert result.workflow == "bakery.menu"
+        assert '"price_inr": 60' in last_tool_result(engine.provider)
+        assert sent_texts(engine) == ["Rs 60."]
+    ```
 
 ## Demo script format
 

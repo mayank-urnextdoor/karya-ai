@@ -55,12 +55,33 @@ via `Engine.handle_event` or `POST /events`.
 
 | key | type | notes |
 | --- | --- | --- |
-| `pack` | `str \| list[str]` | packs to load |
+| `pack` / `packs` | `str \| list[str]` | packs to load; order does not matter (see section 6) |
 | `business` | `BusinessProfile` | see below |
 | `compliance` | `ComplianceSettings` | opt-out/opt-in keywords, `quiet_hours {start, end}`, `max_outbound_per_contact_per_hour` |
 | `llm` | `LLMSettings` | `provider: anthropic\|scripted`, `model` (default `claude-sonnet-5-5`), `max_tokens`, `max_steps`, `effort`, `server_side_fallback` |
 | `storage` | `StorageSettings` | `path` (relative to the yaml) |
+| `connectors` | `ConnectorsConfig` | `whatsapp: fake\|cloud_api`, `email: fake\|imap_smtp`, `sheets: memory\|google`, `calendar: memory\|google`; see below |
 | `workflows` | `dict[str, WorkflowOverride]` | `{auto_approve: [...], always_require: [...], enabled: bool}` per qualified workflow name |
+
+`connectors:` picks the implementation behind each channel and store. Each entry is a
+provider name or a mapping `{provider: ..., <options>}`; extra keys are non-secret options
+passed to the implementation (`templates` for WhatsApp, `spreadsheet_id` / `calendar_id`
+for Google, ...). Secrets always come from environment variables. Unconfigured channels
+keep the offline fakes, and unconfigured stores are left to the packs' `setup` hooks
+(in-memory). `build_registry(settings, *, clock, db, profile)` in `karya.bootstrap` turns
+the section into a `ConnectorRegistry`; setup guides are in `docs/connectors/`.
+
+```yaml
+connectors:
+  whatsapp:
+    provider: cloud_api
+    templates:                      # keyed by message_type, see section 10
+      default: {name: karya_update, language: en, body_params: ["{name}", "{text}"]}
+      appointment_reminder: {name: appointment_reminder, language: en, body_params: ["{name}", "{text}"]}
+  email: imap_smtp
+  sheets: {provider: google, spreadsheet_id: "1AbC..."}
+  calendar: memory
+```
 
 ```python
 class BusinessProfile(BaseModel):
@@ -203,17 +224,51 @@ class Workflow:
 WorkflowContext(tool_ctx: ToolContext, event: Event, call_tool: async (name, input) -> ToolOutcome)
 
 class Router:
-    def __init__(self, workflows, *, db=None, classifier: IntentClassifier | None = None)
+    def __init__(self, workflows, *, db=None, classifier: IntentClassifier | None = None,
+                 is_enabled: Callable[[str], bool] | None = None,
+                 tie_breaker: IntentClassifier | None = None, primary_pack: str | None = None)
     async route(event, *, now=None) -> Route | None          # Route(workflow, reason)
+    score_keywords(text, candidates) -> list[KeywordScore]   # best first
     for_event_type(type) -> list[Workflow]; scheduled() -> list[Workflow]
 class IntentClassifier(Protocol): async classify(text, labels) -> str | None
 LLMIntentClassifier(provider, model)
+keyword_specificity(keyword) -> float; STOP_WORDS: frozenset[str]
 ```
 
-Message routing order: keyword hits (whole words on normalised text; most hits, then
-`priority`) -> thread stickiness (same thread, last workflow, within `sticky_minutes`) ->
-optional intent classifier -> the `default=True` workflow. Inside an engine, workflow names
-are qualified as `<pack>.<name>`.
+Message routing order: keyword match -> thread stickiness (same thread, last workflow,
+within `sticky_minutes`) -> optional intent `classifier` -> the `default=True` workflow.
+Inside an engine, workflow names are qualified as `<pack>.<name>`. Route reasons:
+`keyword`, `keyword+intent`, `thread`, `intent:<label>`, `default`, `event:<type>`.
+
+**Keyword scoring.** Keywords match as whole words/phrases on normalised text. A match is
+not just counted: each matched keyword adds `specificity / frequency`, where
+`specificity` is 1 per content word plus 0.5 per stop-word inside a phrase
+(`"site visit"` 2, `"kitni fees"` 1.5, `"fees"` 1) and only 0.1 for a keyword made solely of
+stop-words (`"where"`, `"where is"`, `"kya"`, `"hai"`, `"kab"`, `"kitna"` ...), and
+`frequency` is the number of active workflows listing that keyword (`"book"` in three
+packs counts a third). So stop-words decide only when nothing more specific matched.
+
+**Ties** (equal score) are broken by trigger `priority`, then by the `tie_breaker`
+classifier if one is set (it is asked to choose between the tied workflows only, labelled
+`<pack>_<workflow>`; errors or unknown answers fall through), then by the *primary pack*,
+then by workflow name. `build_engine` sets `tie_breaker` to an `LLMIntentClassifier` when
+several packs are loaded on a real provider; with the scripted provider (tests, demos)
+routing stays fully deterministic. The same primary-pack/name order picks among several
+`default=True` workflows.
+
+**One business per deployment.** A deployment normally runs one pack. Loading several
+packs in one engine is supported, mainly for tests and demos: tools must not clash, tabs
+are shared (section 7) and routing is as above. The `Engine` sorts packs by name, so the
+order of `packs:` in `karya.yaml` changes nothing; the *primary pack* is the only pack, or
+the one whose name equals `business.type` (`type: retail`).
+
+**Runtime on/off switch.** `Engine.set_workflow_enabled(name, enabled, *, actor="owner")`
+switches a loaded workflow off or on without a restart (the dashboard's Workflows page
+uses it). The set is persisted in the `core` KV namespace (`workflows.disabled`) and
+audited (`workflow.enabled` / `workflow.disabled`). The router (`is_enabled`), domain
+events and the scheduler skip disabled workflows; approvals already pending stay
+decidable. `Engine.disabled_workflows()` and `Engine.is_workflow_enabled(name)` read it.
+`workflows.<name>.enabled: false` in `karya.yaml` instead removes the workflow at load.
 
 ## 7. Packs — `karya.pack`
 
@@ -230,11 +285,55 @@ class Pack:
 
 discover_packs() -> dict[str, Pack]     # karya.packs.* modules with PACK + entry points "karya.packs"
 get_pack(name) -> Pack
+
+ensure_sheet_tabs(registry, {tab: headers | (headers, rows)}, *, data_dir=None) -> list[str]
+ensure_calendar_store(registry) -> None
 ```
+
+Seeding helpers for `setup` hooks. `ensure_sheet_tabs` registers an `InMemorySheetsStore`
+if no `sheets` store exists, then adds each **missing** tab, from `data_dir/<tab>.csv` when
+that file exists, else from the given headers (and rows). Existing tabs are left untouched,
+so it is idempotent and works whatever order packs are loaded in. A real store (Google
+Sheets) is never seeded: its tabs belong to the owner. Two packs using the same tab name
+with different columns (restaurant and retail both have `orders`) are logged as a warning;
+it only matters when such packs share one in-memory store.
 
 Demo scripts (`karya.demo`): `load_demo(path) -> DemoScript`,
 `await run_demo(pack, script, *, echo=None) -> DemoResult` (fails if a scripted model turn is
 left unused). See [PACK_AUTHORING.md](PACK_AUTHORING.md).
+
+### Language — `karya.language`
+
+```python
+Lang = Literal["en", "hi", "hinglish"]
+detect_language(text) -> Lang | None          # None when too short to tell ("ok", "STOP")
+event_language(event) -> Lang | None
+language_for(ctx_or_db, contact, *, hint=None, profile=None) -> Lang
+remember_language(ctx_or_db, contact, language, *, explicit=False) -> Lang | None
+set_language_preference(ctx_or_db, contact, language | None)   # owner's choice; None clears
+language_preference(ctx_or_db, contact) -> Lang | None
+detected_language(ctx_or_db, contact) -> Lang | None
+record_inbound_language(db, contact, text) -> Lang | None      # the engine hook
+pick(templates: {lang: str}, lang, **values) -> str; by_language(lang, *, en, hi, hinglish)
+```
+
+The one place that decides which language a templated message is written in.
+`language_for` precedence, first hit wins:
+
+1. **owner preference** - explicit, never overwritten by detection;
+2. **detected** - from the contact's own most recent inbound message that was long
+   enough to tell;
+3. **hint** - from the pack's records (e.g. a sheet `language` column, often filled
+   automatically);
+4. **profile default** - the first of `business.languages`, else `en`.
+
+The
+engine calls `record_inbound_language` for every inbound message before routing, so
+scheduled and event-driven workflows of every pack follow what the customer writes.
+Values live in the `language` KV namespace (`owner:<contact key>`,
+`detected:<contact key>`); older databases fall back to scanning recent inbound messages.
+Detection is a deterministic heuristic: Devanagari -> `hi`; enough common Hindi words in
+Latin script -> `hinglish`; three or more other words -> `en`.
 
 ## 8. Storage — `karya.storage`
 
@@ -249,12 +348,13 @@ left unused). See [PACK_AUTHORING.md](PACK_AUTHORING.md).
 | `runs` | `start(...) -> id`, `add_step(run_id, kind, name, payload)`, `add_usage(...)`, `save_transcript`, `finish(run_id, status, ...)`, `get`, `list_all`, `steps` |
 | `approvals` | `create(...)`, `get`, `list_all(status=None)`, `claim(id) -> bool`, `resolve(...)` |
 | `audit` | `record(actor, action, *, subject=None, **details)`, `list_all(limit, action_prefix)` |
-| `outbox` | `enqueue(...)`, `due(now)`, `mark(id, status)`, `list_all()` |
+| `outbox` | `enqueue(..., message_type=None)`, `due(now)`, `mark(id, status)`, `list_all()` |
 | `schedules` | `last_fired(workflow)`, `set_last_fired(workflow, when)` |
 | `kv(namespace)` | `KVStore.get(key, default)`, `set`, `delete`, `keys(prefix)` |
 
 Plain `sqlite3`, WAL for file databases, timestamps from the injected clock. Records are
-pydantic models in `karya.models`. Calls are synchronous short transactions.
+pydantic models in `karya.models`. Calls are synchronous short transactions. New columns
+are added to existing databases on open (`outbox.message_type`).
 
 ## 9. Connectors and stores — `karya.connectors`
 
@@ -294,7 +394,9 @@ compute_free_slots(day, *, windows, duration, tz, busy, not_before=None, step=No
 
 Implemented now: `SimulatorConnector`, `FakeWhatsAppConnector`, `FakeEmailConnector`
 (record sends in `.sent`, `receive(contact, text)` simulates inbound), `InMemorySheetsStore`
-(`load_csv`, `create_sheet`), `InMemoryCalendarStore` (ids `apt_0001`, ...). Real
+(`load_csv`, `create_sheet`, `has_sheet`, `add_rows`), `InMemoryCalendarStore` (ids
+`apt_0001`, ...), and the real `WhatsAppCloudConnector`, `ImapSmtpConnector`,
+`GoogleSheetsStore` and `GoogleCalendarStore` (selected in `connectors:`, section 2). Real
 implementations must: verify webhook signatures inside their router; map provider ids to
 `Contact` (E.164 phones); never enforce business rules themselves (the gateway does);
 return `SendReceipt(ok=False, error=...)` instead of raising for delivery failures.
@@ -309,7 +411,7 @@ redact(text) -> str; RedactingFilter; install_log_redaction(handler=None)
 
 class OutboundGateway:
     async send(contact, text, *, channel, proactive, thread_id=None, run_id=None,
-               workflow=None, subject=None) -> SendOutcome
+               workflow=None, subject=None, message_type=None, metadata=None) -> SendOutcome
     async flush_outbox() -> list[SendOutcome]
     async notify_owner(text) -> SendOutcome | None
 SendOutcome(status: "sent" | "deferred" | "blocked" | "failed", reason, channel, message_id, outbox_id)
@@ -318,6 +420,17 @@ SendOutcome(status: "sent" | "deferred" | "blocked" | "failed", reason, channel,
 Order of checks: opt-out (proactive only) -> quiet hours (proactive only; queued to the
 outbox) -> rate limit (all outbound) -> connector. Inbound consent commands are handled
 before routing and never reach the model.
+
+**Message types.** `message_type` (`[a-z0-9_]`, max 40) says what kind of message a send
+is; it reaches the connector as `OutboundMessage.metadata["message_type"]` (with any
+`metadata` given), survives quiet-hours deferral in the outbox, and is recorded in the
+audit log. The WhatsApp connector uses it to pick the approved template
+`connectors.whatsapp.templates.<message_type>` outside the 24-hour window, falling back to
+`default`. The `send_message` tool accepts `message_type`; owner notifications are typed
+`owner_alert`. `karya.outbound.MESSAGE_TYPES` lists the types the built-in packs use:
+`appointment_reminder`, `fee_reminder`, `payment_reminder`, `deadline_reminder`,
+`order_update`, `delivery_update`, `back_in_stock`, `feedback_request`, `review_reply`,
+`announcement`, `staff_update`, `owner_alert`, `marketing`.
 
 ## 11. Scheduler — `karya.scheduler`
 
@@ -331,9 +444,13 @@ outbox is flushed on every tick.
 ```python
 class Engine:
     def __init__(self, *, profile, packs, db, provider, connectors, clock=None, compliance=None,
-                 llm=None, workflow_overrides=None, classifier=None, data_dir=None, history_limit=20)
+                 llm=None, workflow_overrides=None, classifier=None, tie_breaker=None,
+                 data_dir=None, history_limit=20)
+    packs (sorted by name); primary_pack: str | None
     tools: dict[str, Tool]; workflows: dict[str, Workflow]; router; gate; outbound; runtime
     async setup(); async start(); async stop()
+    set_workflow_enabled(name, enabled, *, actor="owner"); is_workflow_enabled(name)
+    disabled_workflows() -> set[str]
     async handle_event(event) -> EngineResult
     async run_workflow(workflow, event) -> EngineResult
     async run_scheduled(workflow_name, fired_at) -> EngineResult
@@ -342,9 +459,31 @@ class Engine:
 EngineResult(event_id, workflow, route_reason, run_id, status, reply, sends, approval_ids, consent)
 
 build_engine(config, *, base_dir, provider=None, clock=None, db=None, connectors=None, classifier=None)
+build_registry(settings: ConnectorsConfig, *, clock, db, profile, on_send=None) -> ConnectorRegistry
 default_registry(clock, *, on_send=None) -> ConnectorRegistry
 create_app(engine, *, scheduler=None, admin_token=None) -> FastAPI
 ```
+
+`karya` (the CLI) reconfigures stdout/stderr to UTF-8 with `errors="replace"` at start, so
+Hindi text prints on consoles with a legacy code page (cp1252) instead of crashing.
+
+## 13. Testing helpers — `karya.testing`
+
+```python
+await build_test_engine(packs=("clinic",), *, clock=None, provider=None, config=None,
+                        workflow_overrides=None, setup=True) -> Engine
+await say(engine, text, *, contact=TEST_CUSTOMER, channel="whatsapp") -> EngineResult
+sent_texts(engine, channel="whatsapp", *, contact=None) -> list[str]
+call(name, **input); calls((name, input), ...); reply(text); scripted(*turns) -> ScriptedProvider
+tool_results(provider | run_record | messages, *, unwrap=True) -> list[str]
+last_tool_result(source) -> str; tool_result_json(source, index=-1) -> Any
+unwrap_tool_output(content) -> str
+DEFAULT_START   # Monday 7 Dec 2026, 10:00 IST
+```
+
+Shipped with the package for pack authors: an offline engine (FakeClock, in-memory
+database, recording fakes, `ScriptedProvider` at `engine.provider`), and helpers that read
+what the "model" was shown without hand-unwrapping `<tool_output>` tags.
 
 HTTP routes are listed in `karya/app.py`; admin routes need `Authorization: Bearer
 $KARYA_ADMIN_TOKEN` and are disabled (503) when it is unset. The dashboard should be built
