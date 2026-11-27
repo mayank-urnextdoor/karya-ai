@@ -91,11 +91,15 @@ class Engine:
         llm: LLMSettings | None = None,
         workflow_overrides: Mapping[str, WorkflowOverride] | None = None,
         classifier: IntentClassifier | None = None,
+        tie_breaker: IntentClassifier | None = None,
         data_dir: Path | None = None,
         history_limit: int = 20,
     ) -> None:
         self.profile = profile
-        self.packs = list(packs)
+        # Sorted so nothing (routing, seeding, event fan-out) depends on the order packs
+        # are listed in karya.yaml.
+        self.packs = sorted(packs, key=lambda p: p.name)
+        self.primary_pack = _primary_pack(profile, self.packs)
         self.db = db
         self.provider = provider
         self.connectors = connectors
@@ -147,6 +151,8 @@ class Engine:
             db=db,
             classifier=classifier,
             is_enabled=self.is_workflow_enabled,
+            tie_breaker=tie_breaker,
+            primary_pack=self.primary_pack,
         )
         self.runtime = AgentRuntime(
             provider,
@@ -600,6 +606,19 @@ class Engine:
                 run_id=approval.run_id,
                 workflow=workflow.name,
             )
+
+
+def _primary_pack(profile: BusinessProfile, packs: Sequence[Pack]) -> str | None:
+    """The pack for the business this deployment runs: the only pack, or the one whose
+    name matches ``business.type`` (e.g. ``type: clinic``). Used as a routing tie-break
+    when several packs are loaded (mainly in tests)."""
+    if len(packs) == 1:
+        return packs[0].name
+    wanted = profile.type.strip().lower().replace(" ", "_")
+    for pack in packs:
+        if pack.name == wanted:
+            return pack.name
+    return None
 
 
 def _append(messages: list[ChatMessage], role: str, text: str) -> None:

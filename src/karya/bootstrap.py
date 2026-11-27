@@ -21,7 +21,7 @@ from karya.llm.scripted import ScriptedProvider
 from karya.pack import get_pack
 from karya.profile import BusinessProfile, ConnectorsConfig, KaryaConfig, LLMSettings
 from karya.storage import Database
-from karya.workflows import IntentClassifier
+from karya.workflows import IntentClassifier, LLMIntentClassifier
 
 __all__ = [
     "MissingAPIKeyError",
@@ -124,11 +124,17 @@ def build_engine(
         db = Database(path if path.is_absolute() else base_dir / path, clock=clock)
     packs = [get_pack(name) for name in config.packs]
     data_dir = base_dir / "data" if (base_dir / "data").is_dir() else None
+    provider = provider or make_provider(config.llm)
+    tie_breaker: IntentClassifier | None = None
+    if len(packs) > 1 and not isinstance(provider, ScriptedProvider):
+        # Several packs in one engine: let the model settle genuinely ambiguous keyword
+        # ties (one short classification call, only on a tie).
+        tie_breaker = LLMIntentClassifier(provider, config.llm.model)
     return Engine(
         profile=config.business,
         packs=packs,
         db=db,
-        provider=provider or make_provider(config.llm),
+        provider=provider,
         connectors=connectors
         or build_registry(config.connectors, clock=clock, db=db, profile=config.business),
         clock=clock,
@@ -136,5 +142,6 @@ def build_engine(
         llm=config.llm,
         workflow_overrides=config.workflows,
         classifier=classifier,
+        tie_breaker=tie_breaker,
         data_dir=data_dir,
     )
