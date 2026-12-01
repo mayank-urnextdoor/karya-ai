@@ -501,8 +501,10 @@ Use this checklist for any pull request that touches `_SCHEMA`, `_migrate` or a 
       from karya.storage import Database
 
       db = Database(":memory:")
-      for row in db.query("EXPLAIN QUERY PLAN SELECT * FROM runs WHERE contact_id = ? "
-                          "AND started_at >= ?", (1, "2026-01-01")):
+      for row in db.query(
+          "EXPLAIN QUERY PLAN SELECT * FROM runs WHERE contact_id = ? AND started_at >= ?",
+          (1, "2026-01-01"),
+      ):
           print(row["detail"])
       ```
 
