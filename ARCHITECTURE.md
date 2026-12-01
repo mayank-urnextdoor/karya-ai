@@ -365,6 +365,7 @@ Latin script -> `hinglish`; three or more other words -> `en`.
 Plain `sqlite3`, WAL for file databases, timestamps from the injected clock. Records are
 pydantic models in `karya.models`. Calls are synchronous short transactions. New columns
 are added to existing databases on open (`outbox.message_type`).
+Tables, indexes, hot query paths and the schema-change checklist: [DB_ARCHITECTURE.md](DB_ARCHITECTURE.md).
 
 ## 9. Connectors and stores — `karya.connectors`
 

@@ -30,6 +30,7 @@ connectors/stores. Never add a test that needs an API key or the network.
 - **Safety model**: do not add a path that sends messages or moves money without going
   through `ToolGate` and `OutboundGateway`. New tools must declare an honest `risk`.
 - **Packs**: follow `PACK_AUTHORING.md`; include English and Hinglish demos.
+- **Database**: schema or query changes follow the checklist in [`DB_ARCHITECTURE.md`](DB_ARCHITECTURE.md) and update that file.
 - **Privacy**: never log raw phone numbers, emails or message bodies at INFO or above;
   use ids. Never commit `.env`, databases or real customer data. Sample data must be
   obviously fictional.
