@@ -6,7 +6,7 @@ the reference; copy its layout.
 
 ## Layout
 
-```
+```text
 karya_bakery/                      # or src/karya/packs/bakery/ for a built-in pack
   __init__.py                      # PERSONA, workflows, handlers, setup, PACK
   tools.py                         # @tool functions + TOOLS tuple

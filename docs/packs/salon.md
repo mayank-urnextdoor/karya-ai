@@ -4,7 +4,7 @@ Front desk for a salon, barbershop or spa: bookings with a stylist and service-l
 slots, day-before reminders, opt-in rebooking nudges and review requests after a visit.
 Built-in pack: `karya init --pack salon`.
 
-```
+```bash
 karya simulate --pack salon --script english
 karya simulate --pack salon --script hinglish
 ```

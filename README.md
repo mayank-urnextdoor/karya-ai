@@ -3,8 +3,9 @@
 An LLM agent for small-business customer messages that asks the owner before it does anything risky.
 
 [![CI](https://github.com/mayank-urnextdoor/karya-ai/actions/workflows/ci.yml/badge.svg)](https://github.com/mayank-urnextdoor/karya-ai/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/mayank-urnextdoor/karya-ai?include_prereleases&label=release)](https://github.com/mayank-urnextdoor/karya-ai/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](pyproject.toml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](pyproject.toml)
 
 karya (कार्य, "work") answers customers on WhatsApp and email, books and reschedules
 appointments, sends reminders and follows up after a visit. Anything that messages a
@@ -13,10 +14,18 @@ says yes, and money is never auto-approved. It is written for Indian small busin
 Asia/Kolkata by default, customers who write in Hinglish, opt-out words like "band karo",
 and quiet hours at night.
 
-Status: alpha (0.1.0). The engine, the safety model, eight business packs and the owner
-dashboard run end to end offline, with 510 tests. The real WhatsApp, email and Google
-connectors are written but have only been tested against mocks; see
-[Status and limitations](#status-and-limitations).
+> [!NOTE]
+> **Status: alpha (0.1.0).** The engine, the safety model, eight business packs and the
+> owner dashboard run end to end offline, with 510 tests. The real WhatsApp, email and
+> Google connectors are written but have only been tested against mocks; see
+> [Status and limitations](#status-and-limitations).
+
+**Contents:** [A conversation](#a-conversation) · [Owner dashboard](#owner-dashboard) ·
+[Packs](#packs) · [Safety model](#safety-model) · [Install](#install) ·
+[Quickstart](#quickstart) · [CLI](#cli) · [Configuration](#configuration) ·
+[Connecting real channels](#connecting-real-channels) · [Architecture](#architecture) ·
+[Write your own pack](#write-your-own-pack) · [Status and limitations](#status-and-limitations) ·
+[Development](#development) · [Security](#security)
 
 ## A conversation
 
@@ -115,9 +124,25 @@ chance the model is fooled, and code-level limits bound what happens when it is.
 None of this makes an LLM safe for medical, legal, tax or financial advice. The packs
 are written to never give any and to hand those questions to the owner.
 
-## Quickstart
+## Install
 
-Requires Python 3.11 or newer.
+Requires Python 3.11 or newer, on Linux, macOS or Windows.
+
+> [!WARNING]
+> karya is not on PyPI. The `karya` package on PyPI is an unrelated project, so
+> `pip install karya` installs something else. Install from GitHub as shown below.
+
+| Route | Command |
+| --- | --- |
+| Latest `main` | `pip install "karya[dashboard] @ git+https://github.com/mayank-urnextdoor/karya-ai"` |
+| A tagged release | `pip install "karya[dashboard] @ git+https://github.com/mayank-urnextdoor/karya-ai@v0.1.0"` |
+| From a clone (development) | see [Development](#development) |
+
+Extras: `dashboard` (the owner dashboard, Jinja2), `google` (Google Sheets and Calendar
+stores), `dev` (tests and linters). The WhatsApp and email connectors need no extra
+packages.
+
+## Quickstart
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -160,6 +185,39 @@ $env:ANTHROPIC_API_KEY = "..."
 $env:KARYA_ADMIN_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(32))"
 karya run
 ```
+
+## CLI
+
+| Command | What it does | Main options |
+| --- | --- | --- |
+| `karya packs list` | List installed packs, their workflows and demo scripts | |
+| `karya init --pack <name>` | Write `karya.yaml` and sample `data/` for a pack | `--dir` (default `.`), `--force` |
+| `karya simulate` | Chat with a pack as a customer in the terminal; with `--script`, replay a demo offline | `--pack` (default `clinic`), `--script`, `-c/--config`, `--phone`, `--name`, `-v` |
+| `karya run` | Serve webhooks, the owner API and the dashboard, and run the scheduler | `-c/--config` (default `karya.yaml`), `--host` (default `127.0.0.1`), `--port` (default `8000`), `-v` |
+| `karya approvals list` | Show pending approvals | `--all` (include decided ones), `-c/--config` |
+| `karya approvals approve <id>` | Approve, optionally with edited input | `--input` (JSON), `--note`, `-c/--config` |
+| `karya approvals reject <id>` | Reject | `--note`, `-c/--config` |
+
+`karya --help` and `karya <command> --help` print the same.
+
+## Configuration
+
+A business is described by one `karya.yaml` (written by `karya init`): the business
+profile and timezone, the pack, the LLM model, storage, which connector each channel uses,
+quiet hours, opt-out words and rate limits, and per workflow whether it is on and which
+tools are pre-approved or always need approval. The full schema is in
+[ARCHITECTURE.md](ARCHITECTURE.md#2-business-profile-and-config--karyaprofile).
+
+Secrets come from environment variables only ([`.env.example`](.env.example)):
+
+| Variable | Needed for |
+| --- | --- |
+| `ANTHROPIC_API_KEY` | live model runs (not needed for `--script` demos or tests) |
+| `KARYA_ADMIN_TOKEN` | `karya run`: protects the dashboard and admin routes (24+ characters) |
+| `KARYA_TRUST_PROXY` | set to `1` only behind exactly one reverse proxy that appends `X-Forwarded-For` |
+| `WHATSAPP_*` | the WhatsApp connector ([setup](docs/connectors/whatsapp.md#2-environment-variables)) |
+| `KARYA_EMAIL_*` | the email connector ([setup](docs/connectors/email.md)) |
+| `KARYA_GOOGLE_*` | the Google Sheets and Calendar stores ([setup](docs/connectors/google.md)) |
 
 ## Connecting real channels
 
@@ -245,6 +303,14 @@ ruff check . && ruff format --check . && mypy && pytest --cov
 
 All tests run offline. CI runs lint, mypy, tests and all 16 pack demos on Python 3.11, 3.12
 and 3.13. See [CONTRIBUTING.md](CONTRIBUTING.md) and the [docs index](docs/index.md).
+
+## Security
+
+The design is in [Safety model](#safety-model) above and in
+[ARCHITECTURE.md](ARCHITECTURE.md#14-security-model); the dashboard's sessions, CSRF and
+CSP are in [docs/dashboard.md](docs/dashboard.md). Report vulnerabilities privately through
+[GitHub private vulnerability reporting](https://github.com/mayank-urnextdoor/karya-ai/security/advisories/new),
+not in a public issue.
 
 ## License
 

@@ -4,7 +4,7 @@ Front desk for a dine-in restaurant that also does takeaway: table reservations,
 allergen questions, takeaway orders confirmed by the owner, owner-approved review replies
 and a daily low-stock alert. Built-in pack: `karya init --pack restaurant`.
 
-```
+```bash
 karya simulate --pack restaurant --script english
 karya simulate --pack restaurant --script hinglish
 ```

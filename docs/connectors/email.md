@@ -77,7 +77,7 @@ that address (cancel *their* booking), so a forged `From:` must not be enough to
 mail provider checks SPF, DKIM and DMARC when the mail arrives and writes the verdict into
 an `Authentication-Results` header (RFC 8601), for example:
 
-```
+```text
 Authentication-Results: mx.google.com;
        dkim=pass header.i=@example.com header.s=s1;
        spf=pass smtp.mailfrom=priya@example.com;

@@ -4,7 +4,7 @@ This document is the contract for everything built on top of the karya core: pac
 connectors, stores and the dashboard. Names listed here are the stable public surface of
 0.x; anything else (underscore-prefixed helpers, module internals) may change.
 
-```
+```text
 Channel ─Event─▶ Engine ─▶ consent check ─▶ Router ─▶ Workflow
                                                        ├─ LLM: AgentRuntime ◀─▶ LLMProvider
                                                        └─ deterministic: handler
